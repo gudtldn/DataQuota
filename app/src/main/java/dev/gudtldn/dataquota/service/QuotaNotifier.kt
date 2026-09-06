@@ -1,0 +1,38 @@
+package dev.gudtldn.dataquota.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.gudtldn.dataquota.R
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** [QuotaMonitorService]의 상시 알림을 만든다. 오늘 사용량/잔량을 상시 알림에 띄워 UX 이득도 겸한다. */
+@Singleton
+class QuotaNotifier @Inject constructor(@ApplicationContext private val context: Context) {
+
+    fun createNotificationChannel() {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "데이터 사용량 모니터링",
+            NotificationManager.IMPORTANCE_LOW, // 소리·진동 없이 상태바에만 표시
+        )
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(channel)
+    }
+
+    fun buildForegroundNotification(contentText: String): Notification =
+        Notification.Builder(context, CHANNEL_ID)
+            .setContentTitle("데이터 사용량 감시 중")
+            .setContentText(contentText)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setOngoing(true)
+            .build()
+
+    companion object {
+        const val CHANNEL_ID = "quota_monitor"
+        const val NOTIFICATION_ID = 1
+    }
+}
