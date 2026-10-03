@@ -4,20 +4,18 @@ import dev.gudtldn.dataquota.domain.model.CycleCalculator
 import dev.gudtldn.dataquota.domain.model.CycleState
 import dev.gudtldn.dataquota.domain.model.LedgerEntry
 import dev.gudtldn.dataquota.domain.model.LedgerType
+import dev.gudtldn.dataquota.domain.policy.DynamicRedistributionPolicy
+import dev.gudtldn.dataquota.domain.policy.QuotaPolicy
 import dev.gudtldn.dataquota.domain.repository.LedgerRepository
 import java.time.Instant
 import java.time.LocalDate
 import javax.inject.Inject
 
 /**
- * 미래 날짜에서 데이터를 미리 끌어와 오늘 몫을 늘린다.
+ * 미래 날짜의 몫을 미리 끌어와서 오늘 한도를 올립니다.
  *
- * 원장에 두 항목을 남긴다: 오늘 날짜의 BANKED(오늘 몫 증가) + 주기 마지막 날의 BORROWED(그만큼 상환).
- * "마지막 날에서 갚는다"는 단순화된 설계 선택이다 — 특정 미래 날짜 하나를 골라야 하는데,
- * 매일 조금씩 나눠 갚는 방식은 재분배 로직과 상호작용이 복잡해지므로 이번 범위에서는 배제했다.
- *
- * 이 UseCase의 효과는 [dev.gudtldn.dataquota.domain.policy.FixedWithLedgerPolicy]에서만 실제로 나타난다
- * (DynamicRedistributionPolicy는 원장을 읽지 않고 누적 사용량만으로 매일 재계산하기 때문).
+ * 원장에는 오늘 날짜의 BORROWED 항목 하나만 남깁니다. 이후 날짜의 몫은 정책이 매일 "남은 총량 / 남은 일수"로
+ * 다시 계산하므로, 오늘 더 쓴 만큼 다음 날부터 자동으로 줄어듭니다. 그래서 상환 기록은 필요하지 않습니다.
  */
 class BorrowFromFutureUseCase @Inject constructor(
     private val ledgerRepository: LedgerRepository,
@@ -27,39 +25,48 @@ class BorrowFromFutureUseCase @Inject constructor(
         today: LocalDate,
         bytes: Long,
         minGuaranteedBytesPerDay: Long,
+        policy: QuotaPolicy,
     ): Result<Unit> {
-        if (!canBorrow(cycle, today, bytes, minGuaranteedBytesPerDay)) {
+        if (!canBorrow(cycle, today, bytes, minGuaranteedBytesPerDay, policy)) {
             return Result.failure(
-                IllegalStateException("차용 후 남은 날의 평균 할당이 최소 보장량 아래로 내려가 허용되지 않습니다.")
+                IllegalStateException("차용 후 남은 날의 평균 할당이 최소 보장량 아래로 내려가서 허용되지 않습니다.")
             )
         }
-        val now = Instant.now()
-        val borrowFromDate = cycle.cycleEnd.minusDays(1)
         ledgerRepository.addEntry(
-            LedgerEntry(date = today, type = LedgerType.BANKED, bytes = bytes, memo = "차용", createdAt = now)
-        )
-        ledgerRepository.addEntry(
-            LedgerEntry(date = borrowFromDate, type = LedgerType.BORROWED, bytes = bytes, memo = "차용 상환", createdAt = now)
+            LedgerEntry(date = today, type = LedgerType.BORROWED, bytes = bytes, memo = "차용", createdAt = Instant.now())
         )
         return Result.success(Unit)
     }
 
     companion object {
         /**
-         * [bytes]를 오늘 차용했을 때, 남은(오늘 제외) 날들의 평균 할당이 [minGuaranteedBytesPerDay]
-         * 이상으로 유지되는지 순수하게 검증한다.
+         * [bytes]를 오늘 차용했을 때, 오늘 한도를 모두 쓰고 나서 남는 총량을 남은 날(오늘 제외)로 나눈 평균이
+         * [minGuaranteedBytesPerDay] 이상으로 유지되는지 확인합니다. 오늘 이미 차용한 양도 한도에 포함해서 계산합니다.
          */
-        fun canBorrow(cycle: CycleState, today: LocalDate, bytes: Long, minGuaranteedBytesPerDay: Long): Boolean {
-            val remainingDaysInclusive = CycleCalculator.remainingDaysInclusive(cycle.cycleEnd, today)
-            val remainingDaysAfterToday = remainingDaysInclusive - 1
-            if (remainingDaysAfterToday <= 0) return false // 마지막 날엔 빌려올 미래가 없다
+        fun canBorrow(
+            cycle: CycleState,
+            today: LocalDate,
+            bytes: Long,
+            minGuaranteedBytesPerDay: Long,
+            policy: QuotaPolicy,
+        ): Boolean {
+            if (bytes <= 0) return false
 
-            val remainingQuota = cycle.monthlyQuotaBytes - cycle.cumulativeUsedBytes
-            val quotaAfterBorrow = remainingQuota - bytes
-            if (quotaAfterBorrow < 0) return false // 남은 총량보다 많이 빌릴 수 없다
+            val remainingDaysAfterToday = CycleCalculator.remainingDaysInclusive(cycle.cycleEnd, today) - 1
+            if (remainingDaysAfterToday <= 0) return false // 마지막 날에는 빌려올 미래가 없습니다.
 
-            val averagePerDayAfterBorrow = quotaAfterBorrow / remainingDaysAfterToday
-            return averagePerDayAfterBorrow >= minGuaranteedBytesPerDay
+            val remainingQuota = DynamicRedistributionPolicy.remainingQuotaAtStartOf(cycle, today)
+            val capAfterBorrow = policy.computeDailyAllowance(cycle, today) + bytes
+            val quotaAfterToday = remainingQuota - capAfterBorrow
+            if (quotaAfterToday < 0) return false // 남은 총량보다 많이 빌릴 수 없습니다.
+
+            return quotaAfterToday / remainingDaysAfterToday >= minGuaranteedBytesPerDay
+        }
+
+        /** 최소 보장량의 기본값입니다. 차용분을 뺀 오늘 기본 몫의 절반입니다. */
+        fun defaultMinGuaranteedBytesPerDay(cycle: CycleState, today: LocalDate, policy: QuotaPolicy): Long {
+            val baseAllowance = policy.computeDailyAllowance(cycle.copy(ledger = emptyList()), today)
+            return baseAllowance / 2
         }
     }
 }

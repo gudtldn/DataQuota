@@ -19,9 +19,9 @@ import javax.inject.Singleton
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 /**
- * docs/DevelopmentPlan.md 3절 "DataStore(Preferences) 설정 항목"에 정의된 값들을 저장/노출한다.
- * 각 키에 합리적인 기본값을 둬서, 앱을 처음 실행해도(아직 설정 화면을 안 거쳐도) 나머지 로직이
- * null 처리 없이 동작할 수 있게 한다.
+ * docs/DevelopmentPlan.md 3절 "DataStore(Preferences) 설정 항목"에 정의된 값들을 저장하고 내보냅니다.
+ * 각 키에 합리적인 기본값을 둬서, 앱을 처음 실행해도(아직 설정 화면을 거치지 않아도) 나머지 로직이
+ * null 처리 없이 동작하도록 했습니다.
  */
 @Singleton
 class SettingsRepository @Inject constructor(@ApplicationContext private val context: Context) {
@@ -29,7 +29,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private object Keys {
         val MONTHLY_QUOTA_BYTES = longPreferencesKey("monthly_quota_bytes")
         val CYCLE_START_DAY = intPreferencesKey("cycle_start_day")
-        val POLICY_TYPE = stringPreferencesKey("policy_type")
         val BLOCKING_ENABLED = booleanPreferencesKey("blocking_enabled")
         val WHITELISTED_PACKAGES = stringSetPreferencesKey("whitelisted_packages")
         val WARN_THRESHOLD_PERCENT = intPreferencesKey("warn_threshold_percent")
@@ -43,9 +42,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     val cycleStartDay: Flow<Int> =
         context.dataStore.data.map { it[Keys.CYCLE_START_DAY] ?: 1 }
-
-    val policyType: Flow<String> =
-        context.dataStore.data.map { it[Keys.POLICY_TYPE] ?: DEFAULT_POLICY_TYPE }
 
     val blockingEnabled: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.BLOCKING_ENABLED] ?: true }
@@ -70,7 +66,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         require(value in 1..28) { "cycleStartDay must be 1..28, got $value" }
         context.dataStore.edit { it[Keys.CYCLE_START_DAY] = value }
     }
-    suspend fun setPolicyType(value: String) = context.dataStore.edit { it[Keys.POLICY_TYPE] = value }
     suspend fun setBlockingEnabled(value: Boolean) = context.dataStore.edit { it[Keys.BLOCKING_ENABLED] = value }
     suspend fun setWhitelistedPackages(value: Set<String>) = context.dataStore.edit { it[Keys.WHITELISTED_PACKAGES] = value }
     suspend fun setWarnThresholdPercent(value: Int) = context.dataStore.edit { it[Keys.WARN_THRESHOLD_PERCENT] = value }
@@ -79,7 +74,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setActiveEngineId(value: String) = context.dataStore.edit { it[Keys.ACTIVE_ENGINE_ID] = value }
 
     companion object {
-        const val DEFAULT_MONTHLY_QUOTA_BYTES = 2_400_000_000L // 2.4GB, 계획서 예시값
-        const val DEFAULT_POLICY_TYPE = "dynamic_redistribution"
+        const val DEFAULT_MONTHLY_QUOTA_BYTES = 2_400_000_000L // 2.4GB, 계획서의 예시값입니다.
     }
 }

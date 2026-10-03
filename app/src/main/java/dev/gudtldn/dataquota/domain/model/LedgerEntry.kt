@@ -4,12 +4,11 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * 원장 항목의 종류.
- * - [BANKED]: 오늘 아낀 몫을 저축(재분배)한 기록. 해당 날짜의 할당을 늘린다.
- * - [BORROWED]: 미래 몫을 미리 끌어 쓴 기록. 해당 날짜의 할당을 줄인다.
- * - [MANUAL_OFFSET]: 통신사 집계와의 오차를 사용자가 수동으로 보정한 기록. 부호(+/-)를 그대로 반영한다.
+ * 원장 항목의 종류입니다.
+ * - [BORROWED]: 미래 날짜의 몫을 미리 끌어 쓴 기록입니다. 해당 날짜의 한도를 그만큼 올립니다.
+ *   이후 날짜의 몫은 다음 날 재계산에서 자동으로 줄어들기 때문에 상환 기록은 따로 남기지 않습니다.
  */
-enum class LedgerType { BANKED, BORROWED, MANUAL_OFFSET }
+enum class LedgerType { BORROWED }
 
 data class LedgerEntry(
     val id: Long = 0,
