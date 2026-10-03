@@ -14,10 +14,10 @@ class GetTodayStatusUseCaseTest {
     private val policy = DynamicRedistributionPolicy()
 
     @Test
-    fun `정상 사용 중이면 잔량이 양수이고 차단 아님`() {
-        // 2일째: 1일차(확정, 9천만 사용 — 원래 할당 1억보다 적게 써서 절약)에 이어
-        // 오늘(1/2) 4천만을 더 썼다. DynamicRedistributionPolicy는 "지금까지의 전체 누적사용"을
-        // 반영해 남은 할당을 다시 계산하므로, allowance 자체도 오늘 몫만큼 줄어든 값으로 나온다.
+    fun hasPositiveRemainingWhenWithinAllowance() {
+        // 2일째입니다. 1일차(확정, 9천만 사용 — 원래 할당 1억보다 적게 써서 절약)에 이어
+        // 오늘(1/2) 4천만을 더 썼습니다. 오늘 몫은 오늘 시작 시점(확정 기록 기준)으로 고정되므로
+        // 오늘 쓴 4천만은 allowance에 영향을 주지 않습니다.
         val cycle = CycleState(
             cycleStart = LocalDate.of(2027, 1, 1),
             cycleEnd = LocalDate.of(2027, 2, 1), // 31일
@@ -30,20 +30,20 @@ class GetTodayStatusUseCaseTest {
         val status = GetTodayStatusUseCase.computeStatus(
             cycle, policy, today = LocalDate.of(2027, 1, 2), isBlocked = false,
         )
-        // 남은 30일, 남은할당 = 3_100_000_000 - 130_000_000 = 2_970_000_000 → 2_970_000_000/30 = 99_000_000
-        assertEquals(99_000_000L, status.allowanceBytes)
+        // 남은 30일, 남은 할당 = 3_100_000_000 - 90_000_000(확정된 1일차) = 3_010_000_000 → /30 = 100_333_333
+        assertEquals(100_333_333L, status.allowanceBytes)
         assertEquals(40_000_000L, status.usedBytes) // 130_000_000 - 90_000_000(확정된 1일차)
-        assertEquals(59_000_000L, status.remainingBytes)
+        assertEquals(60_333_333L, status.remainingBytes)
         assertFalse(status.isBlocked)
     }
 
     @Test
-    fun `초과 사용이면 잔량이 음수`() {
+    fun hasNegativeRemainingWhenOverAllowance() {
         val cycle = CycleState(
             cycleStart = LocalDate.of(2027, 1, 1),
             cycleEnd = LocalDate.of(2027, 2, 1),
             monthlyQuotaBytes = 3_100_000_000L,
-            cumulativeUsedBytes = 3_000_000_000L, // 첫날에 할당(31일 균등분보다 훨씬 큰 값)을 훌쩍 넘겨 씀
+            cumulativeUsedBytes = 3_000_000_000L, // 첫날에 하루 몫(약 1억)을 훌쩍 넘겨 사용했습니다.
         )
         val status = GetTodayStatusUseCase.computeStatus(
             cycle, policy, today = LocalDate.of(2027, 1, 1), isBlocked = true,
@@ -53,7 +53,7 @@ class GetTodayStatusUseCaseTest {
     }
 
     @Test
-    fun `윤년 29일 주기 15일째의 진행률은 15over29에 근접한다`() {
+    fun cycleProgressOnDay15OfLeapCycleIsCloseTo15Over29() {
         val cycle = CycleState(
             cycleStart = LocalDate.of(2028, 2, 1),
             cycleEnd = LocalDate.of(2028, 3, 1), // 29일
@@ -68,12 +68,12 @@ class GetTodayStatusUseCaseTest {
     }
 
     @Test
-    fun `오늘까지의 페이스를 주기 전체로 외삽한 예상 소진량을 계산한다`() {
+    fun projectsCycleEndUsageFromCurrentPace() {
         val cycle = CycleState(
             cycleStart = LocalDate.of(2027, 1, 1),
             cycleEnd = LocalDate.of(2027, 2, 1), // 31일
             monthlyQuotaBytes = 3_100_000_000L,
-            cumulativeUsedBytes = 1_100_000_000L, // 11일간 하루 평균 100_000_000
+            cumulativeUsedBytes = 1_100_000_000L, // 11일 동안 하루 평균 100_000_000
         )
         val status = GetTodayStatusUseCase.computeStatus(
             cycle, policy, today = LocalDate.of(2027, 1, 11), isBlocked = false,
