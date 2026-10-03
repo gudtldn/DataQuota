@@ -8,7 +8,7 @@ import java.time.LocalDate
 
 @Dao
 interface DailyUsageDao {
-    /** 같은 날짜 레코드가 있으면 갱신, 없으면 삽입 (하루 안에 여러 번 확정을 재시도해도 안전). */
+    /** 같은 날짜 레코드가 있으면 갱신하고 없으면 삽입합니다(하루 안에 여러 번 확정을 재시도해도 안전합니다). */
     @Upsert
     suspend fun upsert(entity: DailyUsageEntity)
 

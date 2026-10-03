@@ -14,11 +14,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Wi-Fi/셀룰러 연결 상태를 각각 독립적으로 관찰한다.
+ * Wi-Fi/셀룰러 연결 상태를 각각 독립적으로 관찰합니다.
  *
- * 핵심 주의점: VPN 차단이 켜지면 시스템의 "기본 네트워크"가 VPN으로 바뀌어 판정이 왜곡된다.
+ * 핵심 주의점: VPN 차단이 켜지면 시스템의 "기본 네트워크"가 VPN으로 바뀌어 판정이 왜곡됩니다.
  * 그래서 기본 네트워크를 보는 대신 [NetworkRequest.Builder.addTransportType]로 셀룰러/Wi-Fi
- * 각각을 명시적으로 요청해, VPN 활성 여부와 무관하게 "그 전송수단이 실제로 붙어 있는가"만 본다.
+ * 각각을 명시적으로 요청해, VPN 활성 여부와 무관하게 "그 전송수단이 실제로 붙어 있는가"만 봅니다.
  */
 @Singleton
 class ConnectivityMonitor @Inject constructor(@ApplicationContext private val context: Context) {
@@ -34,7 +34,7 @@ class ConnectivityMonitor @Inject constructor(@ApplicationContext private val co
             .addTransportType(transportType)
             .build()
 
-        // 동시에 여러 네트워크가 같은 transport로 붙을 수 있어(드물지만) Set으로 추적한다.
+        // 동시에 여러 네트워크가 같은 transport로 붙을 수 있어(드물지만) Set으로 추적합니다.
         val connectedNetworks = mutableSetOf<Network>()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -50,7 +50,7 @@ class ConnectivityMonitor @Inject constructor(@ApplicationContext private val co
         }
 
         connectivityManager.registerNetworkCallback(request, callback)
-        trySend(false) // 콜백이 아직 안 왔을 때의 보수적인 초기값
+        trySend(false) // 콜백이 아직 오지 않았을 때의 보수적인 초기값입니다.
 
         awaitClose { connectivityManager.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()

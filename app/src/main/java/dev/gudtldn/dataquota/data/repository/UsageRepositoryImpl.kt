@@ -15,10 +15,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * [UsageRepository] 구현체. ledger는 이 클래스의 책임이 아니므로(단일 책임 분리),
- * 반환하는 [CycleState.ledger]는 항상 기본값(빈 리스트)이다 — 원장까지 합쳐진 완전한
+ * [UsageRepository] 구현체입니다. ledger는 이 클래스의 책임이 아니므로(단일 책임 분리),
+ * 반환하는 [CycleState.ledger]는 항상 기본값(빈 리스트)입니다 — 원장까지 합쳐진 완전한
  * [CycleState]가 필요한 호출부(Phase 4 ViewModel)가 [dev.gudtldn.dataquota.domain.repository.LedgerRepository]와
- * combine해서 채워야 한다.
+ * combine해서 채워야 합니다.
  */
 @Singleton
 class UsageRepositoryImpl @Inject constructor(
@@ -36,7 +36,7 @@ class UsageRepositoryImpl @Inject constructor(
         val cycleStartMs = cycleStart.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
         return combine(
-            dailyUsageDao.observeRange(cycleStart, cycleEnd.minusDays(1)), // cycleEnd는 exclusive라 하루 전까지
+            dailyUsageDao.observeRange(cycleStart, cycleEnd.minusDays(1)), // cycleEnd는 exclusive라서 하루 전까지 조회합니다.
             usageSnapshotDao.observeBetween(cycleStartMs, Long.MAX_VALUE),
         ) { dailyEntities, snapshots ->
             val cumulativeUsed = snapshots.maxByOrNull { it.timestampMs }?.cumulativeBytes ?: 0L

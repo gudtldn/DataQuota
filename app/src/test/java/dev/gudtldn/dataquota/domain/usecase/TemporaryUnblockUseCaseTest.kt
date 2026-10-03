@@ -12,22 +12,22 @@ class TemporaryUnblockUseCaseTest {
     private val now = Instant.parse("2027-01-15T12:00:00Z")
 
     @Test
-    fun `15분 계산`() {
+    fun computes15MinuteExpiry() {
         assertEquals(now.plus(Duration.ofMinutes(15)), useCase(15, now))
     }
 
     @Test
-    fun `30분 계산`() {
+    fun computes30MinuteExpiry() {
         assertEquals(now.plus(Duration.ofMinutes(30)), useCase(30, now))
     }
 
     @Test
-    fun `60분 계산`() {
+    fun computes60MinuteExpiry() {
         assertEquals(now.plus(Duration.ofMinutes(60)), useCase(60, now))
     }
 
     @Test
-    fun `0 이하 값은 예외를 던진다`() {
+    fun throwsForZeroOrNegativeMinutes() {
         assertThrows(IllegalArgumentException::class.java) { useCase(0, now) }
         assertThrows(IllegalArgumentException::class.java) { useCase(-5, now) }
     }

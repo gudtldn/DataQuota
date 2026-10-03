@@ -8,7 +8,7 @@ import javax.inject.Inject
 
 /**
  * 지금 이 순간 데이터를 차단해야 하는지 판정하는 완전한 순수 함수.
- * Repository·Room·Flow에 전혀 의존하지 않아 실기기 없이도 모든 분기를 JUnit으로 검증할 수 있다.
+ * Repository·Room·Flow에 전혀 의존하지 않아 실기기 없이도 모든 분기를 JUnit으로 검증할 수 있습니다.
  */
 class EvaluateBlockingUseCase @Inject constructor() {
 

@@ -9,7 +9,7 @@ import dev.gudtldn.dataquota.R
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** [QuotaMonitorService]의 상시 알림을 만든다. 오늘 사용량/잔량을 상시 알림에 띄워 UX 이득도 겸한다. */
+/** [QuotaMonitorService]의 상시 알림을 만듭니다. 오늘 사용량/잔량을 상시 알림에 띄워 UX 이득도 겸합니다. */
 @Singleton
 class QuotaNotifier @Inject constructor(@ApplicationContext private val context: Context) {
 
@@ -17,7 +17,7 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
         val channel = NotificationChannel(
             CHANNEL_ID,
             "데이터 사용량 모니터링",
-            NotificationManager.IMPORTANCE_LOW, // 소리·진동 없이 상태바에만 표시
+            NotificationManager.IMPORTANCE_LOW, // 소리와 진동 없이 상태바에만 표시합니다.
         )
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(channel)

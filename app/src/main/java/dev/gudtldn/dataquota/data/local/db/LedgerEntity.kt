@@ -6,9 +6,9 @@ import dev.gudtldn.dataquota.domain.model.LedgerType
 import java.time.LocalDate
 
 /**
- * 차용/저축/수동보정 원장. [dev.gudtldn.dataquota.domain.model.LedgerEntry]와 대응하지만,
- * createdAt은 Instant 대신 epoch millis(Long)로 저장한다 — Converters에 Instant 변환까지
- * 추가하지 않고, 매핑 지점(리포지토리 구현체)에서만 Instant.toEpochMilli()로 변환해 책임을 좁혔다.
+ * 차용 원장입니다. [dev.gudtldn.dataquota.domain.model.LedgerEntry]와 대응하지만,
+ * createdAt은 Instant 대신 epoch millis(Long)로 저장합니다 — Converters에 Instant 변환까지
+ * 추가하지 않고, 매핑 지점(리포지토리 구현체)에서만 Instant.toEpochMilli()로 변환해 책임을 좁혔습니다.
  */
 @Entity(tableName = "ledger")
 data class LedgerEntity(

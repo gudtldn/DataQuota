@@ -17,8 +17,8 @@ import java.net.Socket
 
 /**
  * docs/DevelopmentPlan.md의 "남은 리스크" 중 가장 큰 것 — "VPN 드롭이 실제로 통신을 막는가" —
- * 를 에뮬레이터에서 실측한다. Hilt 테스트 인프라(HiltTestApplication 등) 없이 [VpnBlockingEngine]을
- * 직접 생성해서 검증 범위를 좁혔다(계획서 핵심 설계 결정 5).
+ * 를 에뮬레이터에서 실측합니다. Hilt 테스트 인프라(HiltTestApplication 등) 없이 [VpnBlockingEngine]을
+ * 직접 생성해서 검증 범위를 좁혔습니다(계획서 핵심 설계 결정 5).
  */
 class VpnBlockingEngineInstrumentedTest {
 
@@ -26,7 +26,7 @@ class VpnBlockingEngineInstrumentedTest {
     private val engine = VpnBlockingEngine(context)
 
     @Test
-    fun vpn_차단하면_연결이_끊기고_해제하면_복구된다() = runBlocking {
+    fun blockingCutsConnectivityAndUnblockingRestoresIt() = runBlocking {
         grantVpnConsentIfNeeded()
         assertTrue("VPN 동의가 완료돼 있어야 한다", engine.isAvailable())
 
@@ -47,7 +47,7 @@ class VpnBlockingEngineInstrumentedTest {
         assertTrue("해제 후에는 다시 인터넷에 연결돼야 한다", canReachInternet())
     }
 
-    /** 8.8.8.8:53에 짧은 타임아웃으로 TCP 연결을 시도한다. VPN이 모든 트래픽을 드롭 중이면 실패한다. */
+    /** 8.8.8.8:53에 짧은 타임아웃으로 TCP 연결을 시도합니다. VPN이 모든 트래픽을 드롭 중이면 실패합니다. */
     private fun canReachInternet(timeoutMs: Int = 5000): Boolean {
         return try {
             Socket().use { socket ->
@@ -60,19 +60,19 @@ class VpnBlockingEngineInstrumentedTest {
     }
 
     /**
-     * VpnService.prepare()가 반환하는 동의 Intent를 실행하고, 시스템 다이얼로그를 UiAutomator로 통과시킨다.
+     * VpnService.prepare()가 반환하는 동의 Intent를 실행하고, 시스템 다이얼로그를 UiAutomator로 통과시킵니다.
      *
      * 처음엔 `Context.startActivity() + FLAG_ACTIVITY_NEW_TASK`로 시도했으나, 이 동의 다이얼로그가
      * 투명 테마 Activity라 백그라운드에서 새 태스크로 띄우면 최신 Android의 배경 실행(BAL) 제한에 걸려
-     * 렌더링되기도 전에 즉시 종료됨을 실측으로 확인했다(로그상 "Displayed" 라인 자체가 안 찍힘).
+     * 렌더링되기도 전에 즉시 종료됨을 실측으로 확인했습니다(로그에 "Displayed" 라인 자체가 찍히지 않았습니다).
      * 그래서 실제 포그라운드 Activity(MainActivity)를 [ActivityScenario]로 띄운 뒤, 그 Activity에서
-     * `startActivityForResult`로 같은 태스크 위에 띄운다 — 투명 다이얼로그가 그 위에 정상 렌더링된다.
+     * `startActivityForResult`로 같은 태스크 위에 띄웁니다 — 투명 다이얼로그가 그 위에 정상 렌더링됩니다.
      *
-     * 버튼은 텍스트("OK"/"확인")가 아니라 리소스ID(android:id/button1)로 찾는다 — 표준 AlertDialog의
-     * 긍정 버튼 ID는 Android 버전·로케일과 무관하게 안정적이기 때문(계획서 핵심 설계 결정 4).
+     * 버튼은 텍스트("OK"/"확인")가 아니라 리소스ID(android:id/button1)로 찾습니다 — 표준 AlertDialog의
+     * 긍정 버튼 ID는 Android 버전·로케일과 무관하게 안정적이기 때문입니다(계획서 핵심 설계 결정 4).
      */
     private fun grantVpnConsentIfNeeded() {
-        val prepareIntent = VpnService.prepare(context) ?: return // 이미 동의됨
+        val prepareIntent = VpnService.prepare(context) ?: return // 이미 동의된 상태입니다.
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {

@@ -25,7 +25,7 @@ class EvaluateBlockingUseCaseTest {
     )
 
     @Test
-    fun `차단 기능이 꺼져 있으면 초과해도 차단하지 않는다`() {
+    fun doesNotBlockWhenBlockingDisabled() {
         val decision = useCase(
             todayStatus = statusOf(used = 200, allowance = 100),
             isCellularConnected = true,
@@ -38,7 +38,7 @@ class EvaluateBlockingUseCaseTest {
     }
 
     @Test
-    fun `Wi-Fi 등 셀룰러가 아니면 초과해도 차단하지 않는다`() {
+    fun doesNotBlockWhenNotOnCellular() {
         val decision = useCase(
             todayStatus = statusOf(used = 200, allowance = 100),
             isCellularConnected = false,
@@ -51,7 +51,7 @@ class EvaluateBlockingUseCaseTest {
     }
 
     @Test
-    fun `초과 + 셀룰러 + 차단활성 + 임시해제 없음이면 차단한다`() {
+    fun blocksWhenOverOnCellularEnabledWithoutGrace() {
         val decision = useCase(
             todayStatus = statusOf(used = 200, allowance = 100),
             isCellularConnected = true,
@@ -64,7 +64,7 @@ class EvaluateBlockingUseCaseTest {
     }
 
     @Test
-    fun `임시해제 만료시각이 미래면 초과해도 차단하지 않는다`() {
+    fun doesNotBlockWhileGraceIsActive() {
         val decision = useCase(
             todayStatus = statusOf(used = 200, allowance = 100),
             isCellularConnected = true,
@@ -77,7 +77,7 @@ class EvaluateBlockingUseCaseTest {
     }
 
     @Test
-    fun `임시해제 만료시각이 과거면 다시 차단한다`() {
+    fun blocksAgainWhenGraceExpired() {
         val decision = useCase(
             todayStatus = statusOf(used = 200, allowance = 100),
             isCellularConnected = true,
@@ -90,9 +90,9 @@ class EvaluateBlockingUseCaseTest {
     }
 
     @Test
-    fun `할당을 정확히 소진했을 뿐 초과는 아니면 차단하지 않는다`() {
+    fun doesNotBlockWhenAllowanceIsExactlyUsed() {
         val decision = useCase(
-            todayStatus = statusOf(used = 100, allowance = 100), // used == allowance, 초과 아님
+            todayStatus = statusOf(used = 100, allowance = 100), // used == allowance이므로 초과가 아닙니다.
             isCellularConnected = true,
             blockingEnabled = true,
             graceUnblockUntil = null,

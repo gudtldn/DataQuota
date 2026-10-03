@@ -7,7 +7,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 아무것도 하지 않는 차단 엔진. 테스트나 "차단 없이 경고만" 모드의 폴백으로 쓴다.
+ * 아무것도 하지 않는 차단 엔진입니다. 테스트나 "차단 없이 경고만" 모드의 폴백으로 씁니다.
  */
 @Singleton
 class NoopBlockingEngine @Inject constructor() : BlockingEngine {
