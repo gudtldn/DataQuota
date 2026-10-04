@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.gudtldn.dataquota.domain.model.MonitorSettings
+import dev.gudtldn.dataquota.domain.model.UserSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -62,6 +63,18 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     val activeEngineId: Flow<String> =
         context.dataStore.data.map { it[Keys.ACTIVE_ENGINE_ID] ?: "VPN" }
+
+    /** 설정 화면이 필요로 하는 값 전체를 한 번에 읽습니다. */
+    val userSettings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+        UserSettings(
+            monthlyQuotaBytes = prefs[Keys.MONTHLY_QUOTA_BYTES] ?: DEFAULT_MONTHLY_QUOTA_BYTES,
+            cycleStartDay = prefs[Keys.CYCLE_START_DAY] ?: 1,
+            blockingEnabled = prefs[Keys.BLOCKING_ENABLED] ?: true,
+            whitelistedPackages = prefs[Keys.WHITELISTED_PACKAGES] ?: emptySet(),
+            warnThresholdPercent = prefs[Keys.WARN_THRESHOLD_PERCENT] ?: 80,
+            manualOffsetBytes = prefs[Keys.MANUAL_OFFSET_BYTES] ?: 0L,
+        )
+    }
 
     /** 감시 루프가 필요로 하는 설정을 한 번에 읽습니다. 값이 바뀔 때만 새로 내보냅니다. */
     val monitorSettings: Flow<MonitorSettings> = context.dataStore.data.map { prefs ->

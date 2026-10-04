@@ -1,6 +1,7 @@
 package dev.gudtldn.dataquota.service
 
 import dev.gudtldn.dataquota.domain.model.BlockReason
+import dev.gudtldn.dataquota.domain.model.DailyRecord
 import dev.gudtldn.dataquota.domain.model.MonitorSettings
 import dev.gudtldn.dataquota.domain.policy.DynamicRedistributionPolicy
 import dev.gudtldn.dataquota.domain.policy.PollingPolicy
@@ -161,6 +162,24 @@ class MonitorTickTest {
         assertEquals(0L, result.status!!.usedBytes) // 설치 전 사용량이 오늘 사용량으로 잡히지 않습니다.
         assertEquals(109_523_809L, result.status.allowanceBytes) // (31억 - 8억) / 21
         assertTrue(engine.setBlockedCalls.isEmpty())
+    }
+
+    @Test
+    fun doesNotDoubleCountDaysAlreadyConfirmedWhenCycleStartDayChanges() {
+        // 예전 주기에서 1/11~1/14에 하루 1억씩 확정된 상태에서 주기 시작일을 11일로 바꿉니다.
+        // 새 주기(1/11~)의 누적은 4억 3천만(확정분 4억 + 오늘 3천만)이고 새 주기의 스냅샷은 아직 없습니다.
+        (11..14).forEach { day ->
+            usage.records[LocalDate.of(2027, 1, day)] =
+                DailyRecord(date = LocalDate.of(2027, 1, day), usedBytes = 100_000_000L, allowanceBytes = 100_000_000L)
+        }
+        source.cumulativeBytes = 430_000_000L
+
+        val result = tick(at("2027-01-15T09:00:00Z"), settings = settings.copy(cycleStartDay = 11))
+
+        val confirmedTotal = usage.records.values.sumOf { it.usedBytes }
+        assertEquals(430_000_000L, confirmedTotal) // 8억 3천만이 되면 이중 계산입니다.
+        assertEquals(130_000_000L, usage.records.getValue(LocalDate.of(2027, 1, 14)).usedBytes)
+        assertEquals(0L, result.status!!.usedBytes)
     }
 
     @Test

@@ -82,7 +82,9 @@ class MonitorTick @Inject constructor(
         val cumulative = cellularUsageSource.queryCumulativeCellularBytes(cycleStartMs, nowMs)
             ?: return TickResult(null, null, MonitorProblem.USAGE_PERMISSION_MISSING, PERMISSION_RETRY_DELAY)
 
-        recordMeasurement(cumulative, cycleStartMs, nowMs, today, cycleStart)
+        val confirmedRecords = usageRepository.observeCycleState(cycleStart, cycleEnd, settings.monthlyQuotaBytes)
+            .first().dailyRecords
+        recordMeasurement(cumulative, cycleStartMs, nowMs, today, cycleStart, confirmedRecords)
 
         var cycle = usageRepository.observeCycleState(cycleStart, cycleEnd, settings.monthlyQuotaBytes).first()
             .copy(
@@ -119,6 +121,9 @@ class MonitorTick @Inject constructor(
      *
      * 주기 중간에 처음 설치하면 그 주기의 스냅샷이 하나도 없는데, 이때 누적량 전부를 "오늘 사용"으로 잡으면
      * 설치하자마자 차단됩니다. 그래서 첫 측정에서는 기존 누적량을 어제 확정분으로 한꺼번에 기록합니다.
+     *
+     * 주기 시작일을 주기 중간에 바꾼 경우에도 같은 상황이 됩니다. 새 주기 안에 이미 확정된 날이 있으면
+     * 그 사용량은 누적량에서 빼고, 나머지만 어제 기록에 더해서 같은 사용량을 두 번 세지 않게 합니다.
      */
     private suspend fun recordMeasurement(
         cumulative: Long,
@@ -126,13 +131,24 @@ class MonitorTick @Inject constructor(
         nowMs: Long,
         today: LocalDate,
         cycleStart: LocalDate,
+        confirmedRecords: List<DailyRecord>,
     ) {
         val previous = usageRepository.latestCumulativeBefore(cycleStartMs, Long.MAX_VALUE)
         if (previous == null && today > cycleStart) {
-            // 기존 누적분을 한꺼번에 담은 기록이라 날짜별 한도는 의미가 없어 0으로 둡니다.
-            usageRepository.confirmDailyRecord(
-                DailyRecord(date = today.minusDays(1), usedBytes = cumulative, allowanceBytes = 0)
-            )
+            val yesterday = today.minusDays(1)
+            val alreadyConfirmed = confirmedRecords.filter { it.date < today }.sumOf { it.usedBytes }
+            val remainder = (cumulative - alreadyConfirmed).coerceAtLeast(0)
+            if (remainder > 0) {
+                val yesterdayRecord = confirmedRecords.firstOrNull { it.date == yesterday }
+                // 기존 누적분을 한꺼번에 담은 기록이라 날짜별 한도는 의미가 없어 0으로 둡니다.
+                usageRepository.confirmDailyRecord(
+                    DailyRecord(
+                        date = yesterday,
+                        usedBytes = (yesterdayRecord?.usedBytes ?: 0) + remainder,
+                        allowanceBytes = yesterdayRecord?.allowanceBytes ?: 0,
+                    )
+                )
+            }
         }
         if (previous != cumulative) {
             usageRepository.recordSnapshot(cumulative, cycleStartMs, nowMs)
