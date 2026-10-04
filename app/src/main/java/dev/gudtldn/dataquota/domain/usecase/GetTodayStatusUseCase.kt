@@ -8,6 +8,7 @@ import dev.gudtldn.dataquota.domain.repository.LedgerRepository
 import dev.gudtldn.dataquota.domain.repository.UsageRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -30,11 +31,25 @@ class GetTodayStatusUseCase @Inject constructor(
         isBlocked: Boolean = false,
         manualOffsetBytes: Long = 0,
     ): Flow<TodayStatus> {
+        return observeCycle(cycleStart, cycleEnd, monthlyQuotaBytes, manualOffsetBytes)
+            .map { cycle -> computeStatus(cycle, policy, today, isBlocked) }
+    }
+
+    /**
+     * 사용량, 원장, 수동 보정을 합친 주기 상태를 실시간으로 내보냅니다.
+     * 오늘 상태뿐 아니라 차용 가능 여부처럼 주기 전체가 필요한 계산에서도 같은 값을 쓰도록 따로 꺼냈습니다.
+     */
+    fun observeCycle(
+        cycleStart: LocalDate,
+        cycleEnd: LocalDate,
+        monthlyQuotaBytes: Long,
+        manualOffsetBytes: Long = 0,
+    ): Flow<CycleState> {
         return combine(
             usageRepository.observeCycleState(cycleStart, cycleEnd, monthlyQuotaBytes),
             ledgerRepository.observeLedger(cycleStart, cycleEnd),
         ) { cycle, ledger ->
-            computeStatus(cycle.copy(ledger = ledger, manualOffsetBytes = manualOffsetBytes), policy, today, isBlocked)
+            cycle.copy(ledger = ledger, manualOffsetBytes = manualOffsetBytes)
         }
     }
 
