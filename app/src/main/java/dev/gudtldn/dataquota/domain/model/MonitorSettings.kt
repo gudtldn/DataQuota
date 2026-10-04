@@ -1,0 +1,16 @@
+package dev.gudtldn.dataquota.domain.model
+
+/**
+ * 감시 루프가 한 번의 주기를 돌 때 필요한 설정 스냅샷입니다.
+ * DataStore에서 읽은 값을 이 객체로 묶어서 넘기면, 루프 로직이 Android 의존성 없이 테스트됩니다.
+ */
+data class MonitorSettings(
+    val monthlyQuotaBytes: Long,
+    /** 1~28 사이의 청구 주기 시작일입니다. */
+    val cycleStartDay: Int,
+    val blockingEnabled: Boolean,
+    /** 통신사 집계와 맞추기 위한 사용량 보정값입니다. 부호가 있습니다. */
+    val manualOffsetBytes: Long,
+    /** 임시 해제가 끝나는 시각(epoch millis)입니다. 0이면 임시 해제 중이 아닙니다. */
+    val graceUnblockUntilMs: Long,
+)

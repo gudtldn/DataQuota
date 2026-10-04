@@ -1,0 +1,231 @@
+package dev.gudtldn.dataquota.service
+
+import dev.gudtldn.dataquota.domain.model.BlockReason
+import dev.gudtldn.dataquota.domain.model.MonitorSettings
+import dev.gudtldn.dataquota.domain.policy.DynamicRedistributionPolicy
+import dev.gudtldn.dataquota.domain.policy.PollingPolicy
+import dev.gudtldn.dataquota.domain.usecase.ConfirmPastDaysUseCase
+import dev.gudtldn.dataquota.domain.usecase.EvaluateBlockingUseCase
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class MonitorTickTest {
+
+    private val zone = ZoneId.of("UTC")
+    private val usage = FakeUsageRepository(zone)
+    private val ledger = FakeLedgerRepository()
+    private val source = FakeCellularUsageSource(cumulativeBytes = 0)
+    private val events = FakeBlockEventRepository()
+    private val engine = FakeBlockingEngine()
+    private val policy = DynamicRedistributionPolicy()
+    private val monitorTick = MonitorTick(
+        usageRepository = usage,
+        ledgerRepository = ledger,
+        cellularUsageSource = source,
+        blockEventRepository = events,
+        blockingEngine = engine,
+        policy = policy,
+        confirmPastDays = ConfirmPastDaysUseCase(usage, policy),
+        evaluateBlocking = EvaluateBlockingUseCase(),
+    )
+
+    // 31일 주기에 31억 바이트이므로 하루 기본 몫은 1억 바이트입니다.
+    private val settings = MonitorSettings(
+        monthlyQuotaBytes = 3_100_000_000L,
+        cycleStartDay = 1,
+        blockingEnabled = true,
+        manualOffsetBytes = 0,
+        graceUnblockUntilMs = 0,
+    )
+
+    private fun at(text: String): Instant = Instant.parse(text)
+
+    private fun tick(now: Instant, isCellular: Boolean = true, settings: MonitorSettings = this.settings) =
+        runBlocking { monitorTick.tick(TickInput(now, zone, settings, isCellular)) }
+
+    @Test
+    fun blocksWhenOverAllowanceOnCellular() {
+        source.cumulativeBytes = 150_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(listOf(true), engine.setBlockedCalls)
+        assertEquals(BlockReason.OVER_ALLOWANCE, result.decision?.reason)
+        assertTrue(result.status!!.isBlocked)
+        assertEquals(1, events.events.size)
+        assertEquals(PollingPolicy.RELAXED, result.nextDelay) // 차단 중에는 가장 긴 주기로 쉽니다.
+    }
+
+    @Test
+    fun doesNotBlockWithinAllowance() {
+        source.cumulativeBytes = 50_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertTrue(engine.setBlockedCalls.isEmpty())
+        assertEquals(50_000_000L, result.status!!.remainingBytes)
+        assertEquals(PollingPolicy.MODERATE, result.nextDelay) // 잔량이 정확히 50%이므로 2분입니다.
+    }
+
+    @Test
+    fun polls30SecondsWhenAllowanceIsAlmostGone() {
+        source.cumulativeBytes = 90_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(PollingPolicy.URGENT, result.nextDelay)
+    }
+
+    @Test
+    fun unblocksAndClosesEventWhenWifiConnects() {
+        source.cumulativeBytes = 150_000_000L
+        tick(at("2027-01-01T10:00:00Z"))
+
+        val result = tick(at("2027-01-01T10:05:00Z"), isCellular = false)
+
+        assertEquals(listOf(true, false), engine.setBlockedCalls)
+        assertEquals(BlockReason.NOT_CELLULAR, result.decision?.reason)
+        assertFalse(result.status!!.isBlocked)
+        assertEquals(at("2027-01-01T10:05:00Z"), events.events.single().endedAt)
+    }
+
+    @Test
+    fun doesNotDuplicateBlockEventOnRepeatedTicks() {
+        source.cumulativeBytes = 150_000_000L
+
+        tick(at("2027-01-01T10:00:00Z"))
+        tick(at("2027-01-01T10:05:00Z"))
+        tick(at("2027-01-01T10:10:00Z"))
+
+        assertEquals(listOf(true), engine.setBlockedCalls)
+        assertEquals(1, events.events.size)
+    }
+
+    @Test
+    fun doesNotBlockWhileGraceIsActive() {
+        source.cumulativeBytes = 150_000_000L
+        val now = at("2027-01-01T10:00:00Z")
+        val graceSettings = settings.copy(graceUnblockUntilMs = now.plusSeconds(10).toEpochMilli())
+
+        val result = tick(now, settings = graceSettings)
+
+        assertTrue(engine.setBlockedCalls.isEmpty())
+        assertEquals(BlockReason.TEMPORARILY_UNBLOCKED, result.decision?.reason)
+        assertEquals(Duration.ofSeconds(10), result.nextDelay) // 만료 즉시 다시 판정하도록 쉬는 시간을 줄입니다.
+    }
+
+    @Test
+    fun blocksAgainOnceGraceExpires() {
+        source.cumulativeBytes = 150_000_000L
+        val now = at("2027-01-01T10:00:00Z")
+        val graceSettings = settings.copy(graceUnblockUntilMs = now.plusSeconds(10).toEpochMilli())
+        tick(now, settings = graceSettings)
+
+        val result = tick(now.plusSeconds(10), settings = graceSettings)
+
+        assertEquals(listOf(true), engine.setBlockedCalls)
+        assertEquals(BlockReason.OVER_ALLOWANCE, result.decision?.reason)
+    }
+
+    @Test
+    fun confirmsPreviousDayAtRollover() {
+        source.cumulativeBytes = 60_000_000L
+        tick(at("2027-01-01T23:59:59Z"))
+
+        source.cumulativeBytes = 65_000_000L
+        val result = tick(at("2027-01-02T00:00:01Z"))
+
+        val confirmed = usage.records.getValue(LocalDate.of(2027, 1, 1))
+        assertEquals(60_000_000L, confirmed.usedBytes) // 자정 이전에 찍은 스냅샷까지가 첫날 사용량입니다.
+        assertEquals(100_000_000L, confirmed.allowanceBytes)
+        assertEquals(5_000_000L, result.status!!.usedBytes)
+        assertEquals(101_333_333L, result.status.allowanceBytes) // (31억 - 6천만) / 30
+    }
+
+    @Test
+    fun recordsPreExistingUsageAsYesterdayOnFirstTickMidCycle() {
+        source.cumulativeBytes = 800_000_000L
+
+        val result = tick(at("2027-01-11T09:00:00Z"))
+
+        assertEquals(800_000_000L, usage.records.getValue(LocalDate.of(2027, 1, 10)).usedBytes)
+        assertEquals(0L, result.status!!.usedBytes) // 설치 전 사용량이 오늘 사용량으로 잡히지 않습니다.
+        assertEquals(109_523_809L, result.status.allowanceBytes) // (31억 - 8억) / 21
+        assertTrue(engine.setBlockedCalls.isEmpty())
+    }
+
+    @Test
+    fun skipsSnapshotWhenCumulativeIsUnchanged() {
+        source.cumulativeBytes = 10_000_000L
+
+        tick(at("2027-01-01T10:00:00Z"))
+        tick(at("2027-01-01T10:05:00Z"))
+        source.cumulativeBytes = 12_000_000L
+        tick(at("2027-01-01T10:10:00Z"))
+
+        assertEquals(listOf(10_000_000L, 12_000_000L), usage.snapshots.map { it.cumulativeBytes })
+    }
+
+    @Test
+    fun reportsMissingUsagePermission() {
+        source.cumulativeBytes = null
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(MonitorProblem.USAGE_PERMISSION_MISSING, result.problem)
+        assertNull(result.status)
+        assertTrue(engine.setBlockedCalls.isEmpty())
+    }
+
+    @Test
+    fun reportsConsentRequiredWhenEngineIsUnavailable() {
+        source.cumulativeBytes = 150_000_000L
+        engine.available = false
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(MonitorProblem.VPN_CONSENT_REQUIRED, result.problem)
+        assertTrue(engine.setBlockedCalls.isEmpty())
+        assertTrue(events.events.isEmpty())
+        assertFalse(result.status!!.isBlocked)
+    }
+
+    @Test
+    fun reportsEngineFailureWithoutRecordingEvent() {
+        source.cumulativeBytes = 150_000_000L
+        engine.failOnSetBlocked = true
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(MonitorProblem.ENGINE_FAILURE, result.problem)
+        assertTrue(events.events.isEmpty())
+        assertNotNull(result.decision)
+    }
+
+    @Test
+    fun wakesOneSecondBeforeEndOfDay() {
+        source.cumulativeBytes = 50_000_000L
+
+        val result = tick(at("2027-01-01T23:59:30Z"))
+
+        assertEquals(Duration.ofSeconds(29), result.nextDelay)
+    }
+
+    @Test
+    fun retriesPermissionCheckAfterOneMinute() {
+        source.cumulativeBytes = null
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(Duration.ofMinutes(1), result.nextDelay)
+    }
+}

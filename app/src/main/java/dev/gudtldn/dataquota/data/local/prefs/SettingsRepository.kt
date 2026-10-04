@@ -11,7 +11,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.gudtldn.dataquota.domain.model.MonitorSettings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -60,6 +62,17 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     val activeEngineId: Flow<String> =
         context.dataStore.data.map { it[Keys.ACTIVE_ENGINE_ID] ?: "VPN" }
+
+    /** 감시 루프가 필요로 하는 설정을 한 번에 읽습니다. 값이 바뀔 때만 새로 내보냅니다. */
+    val monitorSettings: Flow<MonitorSettings> = context.dataStore.data.map { prefs ->
+        MonitorSettings(
+            monthlyQuotaBytes = prefs[Keys.MONTHLY_QUOTA_BYTES] ?: DEFAULT_MONTHLY_QUOTA_BYTES,
+            cycleStartDay = prefs[Keys.CYCLE_START_DAY] ?: 1,
+            blockingEnabled = prefs[Keys.BLOCKING_ENABLED] ?: true,
+            manualOffsetBytes = prefs[Keys.MANUAL_OFFSET_BYTES] ?: 0L,
+            graceUnblockUntilMs = prefs[Keys.GRACE_UNBLOCK_UNTIL_MS] ?: 0L,
+        )
+    }.distinctUntilChanged()
 
     suspend fun setMonthlyQuotaBytes(value: Long) = context.dataStore.edit { it[Keys.MONTHLY_QUOTA_BYTES] = value }
     suspend fun setCycleStartDay(value: Int) {

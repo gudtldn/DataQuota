@@ -18,4 +18,13 @@ interface UsageRepository {
 
     /** 하루가 끝났을 때(자정 경과) 그날의 최종 기록을 확정해 저장합니다. */
     suspend fun confirmDailyRecord(record: DailyRecord)
+
+    /**
+     * [beforeMs]보다 이전에 기록된 스냅샷 중 가장 최근 것의 누적 바이트를 돌려줍니다.
+     * 하루가 끝난 시점의 누적량을 구할 때 쓰며, 해당 주기에 스냅샷이 없으면 null입니다.
+     */
+    suspend fun latestCumulativeBefore(cycleStartMs: Long, beforeMs: Long): Long?
+
+    /** [cycleStartMs]보다 이전 주기의 스냅샷을 정리합니다. */
+    suspend fun pruneOlderCycles(cycleStartMs: Long)
 }

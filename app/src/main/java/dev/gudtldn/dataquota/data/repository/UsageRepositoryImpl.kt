@@ -37,9 +37,9 @@ class UsageRepositoryImpl @Inject constructor(
 
         return combine(
             dailyUsageDao.observeRange(cycleStart, cycleEnd.minusDays(1)), // cycleEnd는 exclusive라서 하루 전까지 조회합니다.
-            usageSnapshotDao.observeBetween(cycleStartMs, Long.MAX_VALUE),
-        ) { dailyEntities, snapshots ->
-            val cumulativeUsed = snapshots.maxByOrNull { it.timestampMs }?.cumulativeBytes ?: 0L
+            usageSnapshotDao.observeLatest(cycleStartMs),
+        ) { dailyEntities, latestSnapshot ->
+            val cumulativeUsed = latestSnapshot?.cumulativeBytes ?: 0L
             CycleState(
                 cycleStart = cycleStart,
                 cycleEnd = cycleEnd,
@@ -52,6 +52,13 @@ class UsageRepositoryImpl @Inject constructor(
 
     override suspend fun confirmDailyRecord(record: DailyRecord) {
         dailyUsageDao.upsert(record.toEntity())
+    }
+
+    override suspend fun latestCumulativeBefore(cycleStartMs: Long, beforeMs: Long): Long? =
+        usageSnapshotDao.latestCumulativeBefore(cycleStartMs, beforeMs)
+
+    override suspend fun pruneOlderCycles(cycleStartMs: Long) {
+        usageSnapshotDao.deleteOlderCycles(cycleStartMs)
     }
 
     private fun DailyUsageEntity.toDomain() = DailyRecord(

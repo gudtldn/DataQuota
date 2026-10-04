@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.NetworkCapabilities
 import android.os.RemoteException
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.gudtldn.dataquota.domain.repository.CellularUsageSource
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,7 +19,9 @@ import javax.inject.Singleton
  * 유도합니다 — 그 차분 로직은 UsageRepositoryImpl의 책임이고, 이 클래스는 순수 조회만 담당합니다.
  */
 @Singleton
-class NetworkStatsDataSource @Inject constructor(@ApplicationContext private val context: Context) {
+class NetworkStatsDataSource @Inject constructor(
+    @ApplicationContext private val context: Context,
+) : CellularUsageSource {
 
     private val networkStatsManager: NetworkStatsManager
         get() = context.getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
@@ -27,7 +30,7 @@ class NetworkStatsDataSource @Inject constructor(@ApplicationContext private val
      * [cycleStartMs]부터 [nowMs]까지의 셀룰러 누적 송수신 바이트 합을 구합니다.
      * `PACKAGE_USAGE_STATS` 권한이 없으면 [SecurityException]이 발생하므로 null로 감싸 반환합니다.
      */
-    fun queryCumulativeCellularBytes(cycleStartMs: Long, nowMs: Long = System.currentTimeMillis()): Long? {
+    override fun queryCumulativeCellularBytes(cycleStartMs: Long, nowMs: Long): Long? {
         return try {
             val bucket = networkStatsManager.querySummaryForDevice(
                 NetworkCapabilities.TRANSPORT_CELLULAR,
