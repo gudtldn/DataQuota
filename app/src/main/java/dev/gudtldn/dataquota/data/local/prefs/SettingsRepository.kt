@@ -87,6 +87,22 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         )
     }.distinctUntilChanged()
 
+    /** 설정 화면의 "저장"에서 네 값을 한 번에 씁니다. 한 번의 쓰기라서 감시 루프가 한 번만 깨어납니다. */
+    suspend fun saveBasicSettings(
+        monthlyQuotaBytes: Long,
+        cycleStartDay: Int,
+        manualOffsetBytes: Long,
+        warnThresholdPercent: Int,
+    ) {
+        require(cycleStartDay in 1..28) { "cycleStartDay must be 1..28, got $cycleStartDay" }
+        context.dataStore.edit {
+            it[Keys.MONTHLY_QUOTA_BYTES] = monthlyQuotaBytes
+            it[Keys.CYCLE_START_DAY] = cycleStartDay
+            it[Keys.MANUAL_OFFSET_BYTES] = manualOffsetBytes
+            it[Keys.WARN_THRESHOLD_PERCENT] = warnThresholdPercent
+        }
+    }
+
     suspend fun setMonthlyQuotaBytes(value: Long) = context.dataStore.edit { it[Keys.MONTHLY_QUOTA_BYTES] = value }
     suspend fun setCycleStartDay(value: Int) {
         require(value in 1..28) { "cycleStartDay must be 1..28, got $value" }
