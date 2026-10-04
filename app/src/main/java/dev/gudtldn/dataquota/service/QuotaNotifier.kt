@@ -23,6 +23,12 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
         manager.createNotificationChannel(channel)
     }
 
+    /** 같은 id로 다시 알려서 상시 알림의 문구만 바꿉니다. 알림 권한이 없으면 시스템이 무시합니다. */
+    fun update(contentText: String) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, buildForegroundNotification(contentText))
+    }
+
     fun buildForegroundNotification(contentText: String): Notification =
         Notification.Builder(context, CHANNEL_ID)
             .setContentTitle("데이터 사용량 감시 중")

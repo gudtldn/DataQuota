@@ -5,20 +5,32 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * 상시 Foreground Service입니다. 잔량에 따라 폴링 주기를 5분/2분/30초로 바꿔가며 감시하는 것이
- * 최종 목표지만(docs/DevelopmentPlan.md 2-3절), 그 시간 기반 동작은 실기기에서 장기간
- * 관찰해야 신뢰할 수 있어 이번 범위에서는 생명주기와 알림만 갖춘 골격으로 둡니다.
+ * 상시 Foreground Service입니다. 서비스가 살아 있는 동안 [QuotaMonitor] 루프를 돌리고,
+ * 매 주기의 결과를 상시 알림 문구로 보여 줍니다.
  *
- * TODO(실기기 검증 후): 적응형 폴링 루프와 자정 경과 감지(전날 확정, 새 날짜 레코드 생성)를 구현합니다.
+ * 폴링 주기(5분/2분/30초), 자정 확정, 차단 제어는 모두 [MonitorTick]과 [QuotaMonitor]가 정합니다.
+ * 이 서비스는 프로세스를 포그라운드로 유지하고 루프의 수명을 서비스 수명에 맞추는 일만 합니다.
  */
 @AndroidEntryPoint
 class QuotaMonitorService : Service() {
 
     @Inject
     lateinit var quotaNotifier: QuotaNotifier
+
+    @Inject
+    lateinit var quotaMonitor: QuotaMonitor
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var monitorJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -29,5 +41,18 @@ class QuotaMonitorService : Service() {
         startForeground(QuotaNotifier.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 시작 요청이 여러 번 와도 루프는 하나만 돌립니다.
+        if (monitorJob?.isActive != true) {
+            monitorJob = serviceScope.launch {
+                quotaMonitor.run { result -> quotaNotifier.update(StatusText.of(result)) }
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
 }
