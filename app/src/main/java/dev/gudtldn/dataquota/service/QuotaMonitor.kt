@@ -22,7 +22,7 @@ import javax.inject.Singleton
 /**
  * 감시 루프입니다. [MonitorTick]을 반복해서 부르고, 다음 주기까지는 쉽니다.
  *
- * 쉬는 도중에도 셀룰러 연결 상태나 설정이 바뀌면 즉시 깨어납니다. Wi-Fi로 바뀌면 바로 차단을 풀고,
+ * 쉬는 도중에도 셀룰러 연결 상태나 설정이 바뀌거나 [MonitorWakeUp] 신호가 오면 즉시 깨어납니다. Wi-Fi로 바뀌면 바로 차단을 풀고,
  * 셀룰러로 돌아오면 바로 다시 판정해야 하기 때문입니다. 반복 한 번의 내용은 [MonitorTick]이 정하고,
  * 이 클래스는 시간과 깨우기만 다룹니다.
  */
@@ -31,6 +31,7 @@ class QuotaMonitor @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val connectivityMonitor: ConnectivityMonitor,
     private val monitorTick: MonitorTick,
+    private val monitorWakeUp: MonitorWakeUp,
 ) {
     /** 코루틴이 취소될 때까지 반복합니다. 주기가 끝날 때마다 [onResult]로 결과를 알립니다. */
     suspend fun run(onResult: (TickResult) -> Unit) = coroutineScope {
@@ -38,6 +39,7 @@ class QuotaMonitor @Inject constructor(
         val wakeUp = Channel<Unit>(Channel.CONFLATED)
         launch { isCellular.collect { wakeUp.trySend(Unit) } }
         launch { settingsRepository.monitorSettings.collect { wakeUp.trySend(Unit) } }
+        launch { monitorWakeUp.requests.collect { wakeUp.trySend(Unit) } }
 
         // 연결 콜백의 첫 값이 도착할 시간을 줍니다. 그 전에 판정하면 Wi-Fi/셀룰러를 잘못 볼 수 있습니다.
         delay(STARTUP_DELAY_MS)
