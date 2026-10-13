@@ -49,8 +49,10 @@ class ConnectivityMonitor @Inject constructor(@ApplicationContext private val co
             }
         }
 
+        // 콜백이 아직 오지 않았을 때의 보수적인 초기값입니다. 콜백은 다른 스레드에서 오므로 등록보다 먼저 보내야
+        // 등록 직후 도착한 onAvailable(true)를 이 초기값이 덮어쓰지 않습니다.
+        trySend(false)
         connectivityManager.registerNetworkCallback(request, callback)
-        trySend(false) // 콜백이 아직 오지 않았을 때의 보수적인 초기값입니다.
 
         awaitClose { connectivityManager.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
