@@ -34,7 +34,7 @@ class QuotaMonitor @Inject constructor(
     private val monitorWakeUp: MonitorWakeUp,
 ) {
     /** 코루틴이 취소될 때까지 반복합니다. 주기가 끝날 때마다 [onResult]로 결과를 알립니다. */
-    suspend fun run(onResult: (TickResult) -> Unit) = coroutineScope {
+    suspend fun run(onResult: suspend (TickResult) -> Unit) = coroutineScope {
         val isCellular = connectivityMonitor.isCellularConnected.stateIn(this, SharingStarted.Eagerly, false)
         val wakeUp = Channel<Unit>(Channel.CONFLATED)
         launch { isCellular.collect { wakeUp.trySend(Unit) } }
@@ -47,7 +47,7 @@ class QuotaMonitor @Inject constructor(
         while (isActive) {
             wakeUp.tryReceive() // 시작할 때 쌓인 깨우기 신호는 이번 주기에서 처리하므로 비웁니다.
             val result = runTick(isCellular.value)
-            result?.let(onResult)
+            result?.let { report(it, onResult) }
 
             val restMs = (result?.nextDelay ?: FAILURE_RETRY_DELAY).toMillis()
             withTimeoutOrNull(restMs) { wakeUp.receive() }
@@ -63,6 +63,17 @@ class QuotaMonitor @Inject constructor(
         // 한 번 실패했다고 감시가 멈추면 안 되므로 기록만 남기고 다음 주기에 다시 시도합니다.
         Log.e(TAG, "감시 주기가 실패했습니다", e)
         null
+    }
+
+    /** 결과 표시(알림)가 실패해도 차단 판정은 계속돼야 하므로, 실패는 기록만 남기고 루프를 이어 갑니다. */
+    private suspend fun report(result: TickResult, onResult: suspend (TickResult) -> Unit) {
+        try {
+            onResult(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "감시 결과를 알리지 못했습니다", e)
+        }
     }
 
     companion object {

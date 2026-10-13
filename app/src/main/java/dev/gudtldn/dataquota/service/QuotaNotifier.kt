@@ -3,29 +3,46 @@ package dev.gudtldn.dataquota.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.gudtldn.dataquota.MainActivity
 import dev.gudtldn.dataquota.R
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** [QuotaMonitorService]의 상시 알림을 만듭니다. 오늘 사용량/잔량을 상시 알림에 띄워 UX 이득도 겸합니다. */
+/**
+ * 앱의 알림을 만듭니다. 채널은 두 개입니다.
+ * - 상시 알림: [QuotaMonitorService]를 포그라운드로 유지하면서 오늘 사용량을 조용히 보여 줍니다.
+ * - 경고·차단 알림: 사용자가 바로 알아야 하는 변화라서 소리가 나는 별도 채널로 보냅니다.
+ *
+ * 채널을 나눠야 사용자가 시스템 설정에서 상시 알림은 숨기고 경고만 받는 식으로 따로 조절할 수 있습니다.
+ */
 @Singleton
 class QuotaNotifier @Inject constructor(@ApplicationContext private val context: Context) {
 
-    fun createNotificationChannel() {
-        val channel = NotificationChannel(
+    private val manager: NotificationManager
+        get() = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    fun createNotificationChannels() {
+        val monitorChannel = NotificationChannel(
             CHANNEL_ID,
             "데이터 사용량 모니터링",
             NotificationManager.IMPORTANCE_LOW, // 소리와 진동 없이 상태바에만 표시합니다.
         )
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(channel)
+        val alertChannel = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            "경고와 차단 알림",
+            NotificationManager.IMPORTANCE_DEFAULT, // 소리로 알리되 화면 위로 튀어나오지는 않습니다.
+        ).apply {
+            description = "오늘 한도의 경고 비율에 도달하거나 차단이 시작되고 풀릴 때 알립니다."
+        }
+        manager.createNotificationChannels(listOf(monitorChannel, alertChannel))
     }
 
     /** 같은 id로 다시 알려서 상시 알림의 문구만 바꿉니다. 알림 권한이 없으면 시스템이 무시합니다. */
     fun update(contentText: String) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, buildForegroundNotification(contentText))
     }
 
@@ -34,11 +51,43 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
             .setContentTitle("데이터 사용량 감시 중")
             .setContentText(contentText)
             .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentIntent(openAppIntent())
             .setOngoing(true)
             .build()
 
+    /**
+     * 경고·차단 알림을 띄웁니다. 차단 시작과 해제는 같은 id를 써서, 풀린 뒤에 "차단했습니다" 알림이 남아 있지 않게
+     * 해제 알림으로 바꿔 씁니다. 알림 권한이 없으면 시스템이 무시합니다.
+     */
+    fun showAlert(alert: QuotaAlert) {
+        val notification = Notification.Builder(context, ALERT_CHANNEL_ID)
+            .setContentTitle(alert.title)
+            .setContentText(alert.text)
+            .setStyle(Notification.BigTextStyle().bigText(alert.text))
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentIntent(openAppIntent())
+            .setAutoCancel(true)
+            .build()
+        manager.notify(alertNotificationId(alert.kind), notification)
+    }
+
+    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun alertNotificationId(kind: AlertKind): Int = when (kind) {
+        AlertKind.WARNING -> WARNING_NOTIFICATION_ID
+        AlertKind.BLOCK_STARTED, AlertKind.BLOCK_ENDED -> BLOCK_NOTIFICATION_ID
+    }
+
     companion object {
         const val CHANNEL_ID = "quota_monitor"
+        const val ALERT_CHANNEL_ID = "quota_alerts"
         const val NOTIFICATION_ID = 1
+        private const val WARNING_NOTIFICATION_ID = 2
+        private const val BLOCK_NOTIFICATION_ID = 3
     }
 }

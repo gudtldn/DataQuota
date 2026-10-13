@@ -16,6 +16,7 @@ import dev.gudtldn.dataquota.domain.model.UserSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,6 +39,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val MANUAL_OFFSET_BYTES = longPreferencesKey("manual_offset_bytes")
         val GRACE_UNBLOCK_UNTIL_MS = longPreferencesKey("grace_unblock_until_ms")
         val ACTIVE_ENGINE_ID = stringPreferencesKey("active_engine_id")
+        val LAST_WARNED_EPOCH_DAY = longPreferencesKey("last_warned_epoch_day")
     }
 
     val monthlyQuotaBytes: Flow<Long> =
@@ -114,6 +116,16 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setManualOffsetBytes(value: Long) = context.dataStore.edit { it[Keys.MANUAL_OFFSET_BYTES] = value }
     suspend fun setGraceUnblockUntilMs(value: Long) = context.dataStore.edit { it[Keys.GRACE_UNBLOCK_UNTIL_MS] = value }
     suspend fun setActiveEngineId(value: String) = context.dataStore.edit { it[Keys.ACTIVE_ENGINE_ID] = value }
+
+    /**
+     * 경고 알림을 마지막으로 보낸 날입니다. 사용자 설정은 아니지만, 프로세스가 다시 떠도 같은 날 경고를 반복하지 않으려고
+     * 앱의 작은 상태 값을 함께 보관하는 이 저장소에 둡니다.
+     */
+    val lastWarnedDate: Flow<LocalDate?> =
+        context.dataStore.data.map { prefs -> prefs[Keys.LAST_WARNED_EPOCH_DAY]?.let(LocalDate::ofEpochDay) }
+
+    suspend fun setLastWarnedDate(value: LocalDate) =
+        context.dataStore.edit { it[Keys.LAST_WARNED_EPOCH_DAY] = value.toEpochDay() }
 
     companion object {
         const val DEFAULT_MONTHLY_QUOTA_BYTES = 2_400_000_000L // 2.4GB, 계획서의 예시값입니다.

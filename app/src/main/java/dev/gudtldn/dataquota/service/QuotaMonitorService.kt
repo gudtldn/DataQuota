@@ -29,6 +29,9 @@ class QuotaMonitorService : Service() {
     @Inject
     lateinit var quotaMonitor: QuotaMonitor
 
+    @Inject
+    lateinit var quotaAlertTracker: QuotaAlertTracker
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var monitorJob: Job? = null
 
@@ -36,7 +39,7 @@ class QuotaMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        quotaNotifier.createNotificationChannel()
+        quotaNotifier.createNotificationChannels()
         val notification = quotaNotifier.buildForegroundNotification("데이터 사용량을 감시하고 있습니다")
         startForeground(QuotaNotifier.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     }
@@ -45,7 +48,10 @@ class QuotaMonitorService : Service() {
         // 시작 요청이 여러 번 와도 루프는 하나만 돌립니다.
         if (monitorJob?.isActive != true) {
             monitorJob = serviceScope.launch {
-                quotaMonitor.run { result -> quotaNotifier.update(StatusText.of(result)) }
+                quotaMonitor.run { result ->
+                    quotaNotifier.update(StatusText.of(result))
+                    quotaAlertTracker.onTick(result)
+                }
             }
         }
         return START_STICKY
