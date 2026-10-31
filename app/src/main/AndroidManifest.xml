@@ -10,7 +10,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.BIND_VPN_SERVICE" />
 
     <!-- 차단 제외 앱 목록을 보여 주려면 실행 가능한 앱을 조회할 수 있어야 합니다(Android 11+ 패키지 가시성). -->
     <queries>
