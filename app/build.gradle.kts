@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.room)
 }
 
 android {
@@ -37,9 +38,9 @@ android {
     }
 }
 
-ksp {
+room {
     // Room 스키마 JSON을 남겨 마이그레이션 대비(계획서 확정 사항). 지금은 버전 1이라 diff는 없다.
-    arg("room.schemaLocation", "$projectDir/schemas")
+    schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
