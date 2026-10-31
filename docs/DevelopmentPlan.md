@@ -1,9 +1,9 @@
 # DataQuota — 요금제 데이터 일할 관리 앱 개발 계획
 
 > 작성일: 2026-08-02
-> 최종 갱신: 2026-09-06 (Phase 1·2·3 구현 + 에뮬레이터 실측 반영)
+> 최종 갱신: 2026-10-31 (빌드 기반 최신화 + 코드 리뷰 결과 반영 — 6절 Phase 0 갱신, 9절)
 > **정책·차용·수동 보정 규칙은 [FeatureSpec.md](FeatureSpec.md)가 최신입니다.** 아래 2-4절의 두 정책(동적/고정+원장) 구상은 동적 정책 하나로 통일되었습니다.
-> 상태: **Phase 0·1·2·3 완료.** 측정 파이프라인·도메인 정책(JUnit 47종)·VPN 차단 엔진까지 구현되었고, 에뮬레이터 인스트루먼트 테스트로 "VPN 차단이 실제로 통신을 막는가"를 실측 검증했다. Phase 4(UI)부터 착수 가능
+> 상태: **MVP 완료 (2026-10-13).** 감시 루프·홈 화면·설정 화면·경고/차단 알림까지 구현했고 단위 테스트 126개가 통과한다. 2026-10-31에 빌드 기반을 최신으로 올리고(`./gradlew build` 통과) 코드 리뷰를 했다. 남은 일은 리뷰 후속 작업(9절)과 실기기 검증(7절)이다.
 
 ---
 
@@ -15,22 +15,27 @@
 
 ### 현재 프로젝트 상태
 
-Compose 템플릿 + Phase 0에서 검증·확정한 빌드 기반.
+MVP 구현 완료(2026-10-31 기준). 기능별 동작과 구현 상태는 [FeatureSpec.md](FeatureSpec.md)를 본다.
 
 | 항목 | 값 |
 |---|---|
 | namespace / applicationId | `dev.gudtldn.dataquota` |
 | minSdk / targetSdk / compileSdk | 30 / 37 / 37 |
-| AGP / Gradle / Kotlin | 9.3.1 / 9.5.0 / 2.2.10 |
-| Compose BOM | 2026.02.01 |
-| **KSP / Hilt / Room** | **`2.2.10-2.0.2` / `2.60.1` / `2.8.4`** (Phase 0 실측 확정) |
-| 소스 | `DataQuotaApplication.kt`, `MainActivity.kt`, `ui/theme/{Color,Theme,Type}.kt` |
+| AGP / Gradle / Kotlin | 9.5.0 / 9.8.2 / 2.4.21 |
+| Compose BOM | 2026.09.00 |
+| **KSP / Hilt / Room** | **`2.3.13` / `2.60.1` / `2.8.5`** (Room 스키마는 Room Gradle 플러그인으로 내보낸다) |
+| 빌드 확인 | `./gradlew build` 통과 — lint 오류 0, 단위 테스트 126개. 인스트루먼트 테스트는 2026-09-06 에뮬레이터에서 통과했고, 이번 갱신 뒤에는 컴파일만 확인했다 |
+| 소스 | 2-5절 패키지 구조대로 구현. 화면은 홈·설정 두 개(히스토리 제외) |
+
+AGP 9.5는 Gradle 9.6 이상과 Android Studio Rabbit 2(2026.2.2) 이상이 필요하다. IDE를 항상 최신으로 쓴다는 전제로 맞춘 버전이다.
 
 **개발 환경 주의 — JDK가 두 개다.** Android Studio는 내장 JBR(**25**)로 빌드하지만, 터미널에서 그냥 `gradlew`를 치면 PATH의 Oracle JDK(**21**)가 잡혀 IDE와 다른 환경이 된다. 커맨드라인 빌드 시 다음을 앞에 붙인다:
 
 ```powershell
 $env:JAVA_HOME = "C:\Users\gudtl\AppData\Local\Programs\Android Studio\jbr"
 ```
+
+> 참고(2026-10-31): `gradle/gradle-daemon-jvm.properties`(`toolchainVersion=25`)가 있어서, 런처가 JDK 21이어도 빌드를 실제로 돌리는 Gradle 데몬은 JDK 25로 뜬다(맞는 JDK가 없으면 Gradle이 받아 온다). Linux 빌드 환경에서 `Launcher JVM: 21` / `Daemon JVM: Compatible with Java 25`로 확인했다. 위 설정은 런처까지 IDE의 JBR로 맞추고 싶을 때만 필요하다.
 
 SDK는 `android-37.0` 플랫폼만 설치되어 있으며 compileSdk 37에 충분하다.
 
@@ -66,7 +71,7 @@ networkStatsManager.querySummaryForDevice(
 | **채택안 (누적 조회 + 자체 차분)** | 시스템이 커널 레벨에서 이미 정확히 세어 둔 값을 재사용하면서, 앱은 샘플링 시점만 통제해 해상도 문제를 우회 |
 
 **필요 권한:** `PACKAGE_USAGE_STATS`
-매니페스트 선언 + `AppOpsManager.unsafeCheckOpNoThrow`로 상태 확인 + `Settings.ACTION_USAGE_ACCESS_SETTINGS`로 사용자 유도. 개발 중에는 아래 한 줄로 즉시 부여 가능:
+매니페스트 선언 + `AppOpsManager.unsafeCheckOpNoThrow`로 상태 확인(API 36에서 deprecated — 9절 R9) + `Settings.ACTION_USAGE_ACCESS_SETTINGS`로 사용자 유도. 개발 중에는 아래 한 줄로 즉시 부여 가능:
 
 ```bash
 adb shell appops set dev.gudtldn.dataquota GET_USAGE_STATS allow
@@ -122,14 +127,22 @@ interface BlockingEngine {
 
 - `Builder`에 IPv4/IPv6 더미 주소(`10.215.173.1/32`, `fd00::1/128`)와 기본 경로(`0.0.0.0/0`, `::/0`)를 등록해 **모든 트래픽을 터널로 유인**한 뒤, tun fd에서 읽은 패킷을 어디에도 전달하지 않고 버린다. 별도 스레드에서 `read()` 후 폐기해 버퍼 포화로 인한 이상 동작을 막는다.
 - `addDisallowedApplication()`으로 **화이트리스트 앱은 터널 밖으로 우회**시킨다 (전화/문자, 통신사 앱, 메신저 등 사용자 지정).
-- `VpnService.prepare()` 동의는 최초 1회. 시스템 설정에서 **Always-on VPN**을 켜두면 견고성이 더 올라간다 (설정 안내 문구를 앱에 포함).
+- `VpnService.prepare()` 동의는 최초 1회.
+- **Always-on VPN은 쓰지 않는다** (2026-10-31 정정 — 처음에는 "켜두면 견고성이 올라간다"고 적었다). 이 앱은 차단할 때만 터널을 연다. 그런데 Always-on을 켜면 시스템은 터널이 없는 평소 상태를 "연결 실패"로 보고 닫을 수 없는 알림을 띄우고, 'VPN 없는 연결 차단'까지 켜면 평소에도 모든 통신이 막힌다. 시스템이 Always-on으로 보내는 시작 요청(`android.net.VpnService` 액션)도 `DataQuotaVpnService`가 처리하지 않는다. VPN 서비스에 `android.net.VpnService.SUPPORTS_ALWAYS_ON=false` 메타데이터를 넣어 설정에서 고를 수 없게 막는다(9절 R1).
 - Android 14+ FGS 타입 필수 → `foregroundServiceType="specialUse"` + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 선언.
 
 **Wi-Fi 오차단 방지**
 
 한도를 넘겨도 Wi-Fi에서는 자유롭게 써야 하므로 **활성 네트워크가 셀룰러일 때만 VPN을 올린다.**
 
-⚠️ 주의점 — VPN이 켜지면 기본 네트워크가 VPN으로 바뀌어 판정이 왜곡된다. 따라서 `ConnectivityManager.registerNetworkCallback()`에 `TRANSPORT_WIFI` 요청을 **별도로** 걸어 Wi-Fi 가용 여부를 독립적으로 추적하고, 그 신호로 VPN을 내린다.
+⚠️ 주의점 — VPN이 켜지면 기본 네트워크가 VPN으로 바뀌어 판정이 왜곡된다. 따라서 `ConnectivityManager.registerNetworkCallback()`에 전송수단별 요청을 **별도로** 걸어 독립적으로 추적한다. 구현(`ConnectivityMonitor`)은 셀룰러 쪽(`TRANSPORT_CELLULAR`)을 추적해 판정에 쓴다.
+
+**이 방식이 Wi-Fi에서 맞게 동작하는 진짜 이유 (2026-10-31 리뷰).** 셀룰러는 Wi-Fi에 붙은 뒤에도 끊기지 않는 경우가 많다 — 개발자 옵션의 '모바일 데이터 항상 활성화'는 AOSP 기본값이 켜짐이다. 그런데도 Wi-Fi로 바뀌면 `onLost`가 오는 건, `CHANGE_NETWORK_STATE` 권한이 없는 앱의 listen 요청에 시스템이 `NET_CAPABILITY_FOREGROUND`를 자동으로 붙여서 **백그라운드로 내려간 셀룰러를 '끊김'으로 보고하기 때문**이다(AOSP `ConnectivityService.listenForNetwork`). 즉 판정이 맞으려면 다음 전제가 지켜져야 한다.
+
+- 이 앱에 `CHANGE_NETWORK_STATE`가 없어야 한다. 생기면(라이브러리가 끌어오는 경우 포함) Wi-Fi에서도 차단이 걸리고, 전체 드롭 VPN이라 Wi-Fi까지 막힌다.
+- 다른 앱이 셀룰러를 포그라운드로 요청하고 있으면 Wi-Fi에서도 셀룰러가 '연결됨'으로 보일 수 있다.
+
+전제에 기대지 않으려면 자기 앱을 VPN에서 제외(`addDisallowedApplication(packageName)`)한 뒤 `registerDefaultNetworkCallback()`으로 "실제 기본 망이 셀룰러인가"를 보면 된다(9절 R5).
 
 ---
 
@@ -150,7 +163,9 @@ interface BlockingEngine {
 - `AlarmManager.setExactAndAllowWhileIdle` — Doze 중 호출 빈도 제한이 있어 정확한 주기를 보장하지 못한다.
 - **상시 FGS (채택)** — 배터리를 쓰지만 폴링 자체가 가벼운 작업이고, 잔량이 넉넉할 땐 5분 간격이라 실측 부담이 작다. 게다가 **상시 알림에 오늘 사용량/잔량을 띄울 수 있어 UX상 오히려 이득**이다. 개인용 앱이라 배터리 최적화 제외를 켜는 것도 부담이 없다.
 
-`BOOT_COMPLETED` 리시버로 부팅 후 자동 재시작하고, 자정 경과를 감지하면 전날 기록을 확정하고 새 날짜 레코드를 생성한다.
+`BOOT_COMPLETED` 리시버로 부팅 후 자동 재시작하고, 자정 경과를 감지하면 전날 기록을 확정하고 새 날짜 레코드를 생성한다. 앱 업데이트 후 재시작(`MY_PACKAGE_REPLACED`)은 아직 없다(9절 R2).
+
+**FGS는 CPU를 깨워 두지 않는다 (2026-10-31 리뷰).** FGS는 프로세스를 살려 둘 뿐이라, 기기가 잠들면 코루틴 `delay`도 함께 멈춘다. 데이터를 쓰는 동안은 대체로 CPU가 깨어 있어 폴링이 돌지만, 화면을 끈 채 자정을 넘기면 "하루가 끝나기 1초 전" 스냅샷이 늦게 찍혀 그 사이 사용량이 다음 날로 넘어갈 수 있다(Doze 중에는 다른 앱 통신도 대부분 막혀서 오차는 보통 작다). 하루 한 번인 자정 경계만 `AlarmManager.setExactAndAllowWhileIdle`로 깨우는 방안을 검토한다. 위에서 폴링용으로 기각한 이유(Doze 중 호출 빈도 제한)는 하루 1회 호출에는 해당하지 않는다(9절 R4).
 
 ---
 
@@ -246,6 +261,8 @@ dev.gudtldn.dataquota
 
 `monthlyQuotaBytes`, `cycleStartDay`(1~28), `policyType`, `blockingEnabled`, `whitelistedPackages`, `warnThresholdPercent`, `manualOffsetBytes`, `graceUnblockUntilMs`, `activeEngineId`
 
+> **현재 구현과 다른 점 (2026-10-31):** `policyType`은 정책이 하나라 제거됐다. 원장 타입은 `BORROWED` 하나만 남았고(저축·수동보정 제거), `DailyUsageEntity`의 `carriedInBytes`/`borrowedBytes`는 쓰이지 않아 항상 0이다. 스냅샷 정리는 주기가 바뀔 때 이전 주기만 지운다(일별 최종본만 남기는 정리는 미구현). `usage_snapshot`에는 인덱스가 없다 — 인덱스를 추가하거나 안 쓰는 열을 지우려면 DB 버전을 2로 올리고 마이그레이션해야 한다(9절 R12).
+
 ---
 
 ## 4. 주요 UseCase
@@ -257,6 +274,8 @@ dev.gudtldn.dataquota
 | `BorrowFromFutureUseCase(bytes)` | 미래 날짜에서 끌어오기. 남은 일수 × 최소 보장량을 침범하지 않는지 검증 후 원장 기록 |
 | `RedistributeTodayRemainderUseCase` | 오늘 남은 몫을 남은 날짜에 균등 분배 |
 | `TemporaryUnblockUseCase(minutes)` | 긴급 시 15/30/60분 한시 해제. 만료 시각을 설정에 저장하고 서비스가 자동 복구 |
+
+> **현재 구현과 다른 점 (2026-10-31):** `RedistributeTodayRemainderUseCase`는 제거됐다(아낀 몫은 자정 재계산에서 자동으로 분배된다). 지난 날의 사용량을 확정하는 `ConfirmPastDaysUseCase`가 추가됐다. `GetTodayStatusUseCase`는 정적 함수 `computeStatus`만 쓰이고, Flow를 내는 `invoke`는 호출되는 곳이 없다(9절 R10).
 
 ---
 
@@ -272,6 +291,8 @@ dev.gudtldn.dataquota
 월 총량, 주기 시작일, 정책 선택, 화이트리스트 앱 선택기, **권한 상태 카드**(사용정보 접근 / VPN 동의 / 배터리 최적화 제외 / 알림 권한을 한 곳에서 점검·이동), 수동 보정, 차단 엔진 선택
 
 `navigation-compose` 3탭 + `ViewModel` + `StateFlow` + `collectAsStateWithLifecycle` 조합. 앱 개발이 처음인 만큼 여기서 안드로이드 상태 관리 관용구를 익힌다.
+
+> **현재 구현 (2026-10-31):** 홈·설정 두 화면이다(히스토리는 이번 버전에서 제외). 권한 안내 카드는 홈 화면에 있고 사용정보 접근·VPN 동의·알림 세 가지만 다룬다. 배터리 최적화 제외 카드는 없으므로 실기기에서는 7절의 `deviceidle whitelist` 명령으로 대신한다. 화면 명세는 FeatureSpec F9.
 
 ---
 
@@ -330,15 +351,33 @@ KSP는 버전 체계가 둘로 갈려 있다. Maven 최신은 `2.3.10`이지만 
 
 **남은 작업:** DataStore·Navigation·Lifecycle 의존성은 아직 추가하지 않았다. Phase 1에서 필요할 때 넣는다 — 검증의 핵심이었던 KSP 경로는 이미 확보됐다.
 
+**2026-10-31 갱신 — 위 해법은 이제 필요 없다**
+
+KSP 2.3.x(신 체계)는 built-in Kotlin을 감지하면 생성 소스를 `kotlin.sourceSets`가 아니라 AGP Variant API(`addGeneratedSourceDirectory`)로 등록한다. 그래서 `android.disallowKotlinSourceSets=false` 없이도 구성·코드 생성·단위 테스트가 모두 통과해 설정을 지웠다(KSP 2.3.11·2.3.12·2.3.13에서 확인). 별도 실험에서는 KSP 2.3.12가 Kotlin 2.2.10에서도 이 설정 없이 동작했으므로, 위 "버전 선택" 판단도 지금 기준으로는 맞지 않는다. AGP는 이 설정을 쓰면 빌드마다 "experimental" 경고를 냈다.
+
+함께 바꾼 것(커밋 `89ed5b6`~`f393db7`):
+
+| 항목 | 변경과 이유 |
+|---|---|
+| Room 스키마 내보내기 | `ksp { arg("room.schemaLocation", …) }` → Room Gradle 플러그인 `room { schemaDirectory(…) }`. KSP 인자로 넘기면 Gradle이 폴더를 태스크 입력으로 추적하지 않아, `app/schemas`를 지우고 다시 빌드해도 `kspDebugKotlin`이 UP-TO-DATE로 건너뛰어 스키마가 되살아나지 않았다. 플러그인은 `copyRoomSchemas`로 복구하며 기존 `1.json`은 바이트 단위로 같다 |
+| `BIND_VPN_SERVICE` uses-permission 삭제 | 시스템 전용 권한이라 lint 오류였고, 이 때문에 `./gradlew build`가 실패했다. VPN 서비스의 `android:permission`에만 둔다 |
+| `gradlew` 실행 권한 | Windows에서 100644로 커밋되어 macOS·Linux·CI에서 `./gradlew`가 Permission denied였다 |
+| `.gitattributes` 추가 | 래퍼 스크립트 줄바꿈 고정(`gradlew`는 LF, `*.bat`은 CRLF로 체크아웃). Gradle 9.8의 `wrapper` 태스크가 `gradlew.bat`을 CRLF로 다시 쓰기 때문 |
+| 버전 | AGP 9.5.0, Gradle 9.8.2, Kotlin 2.4.21, KSP 2.3.13, Compose BOM 2026.09.00, core-ktx 1.19.1, Room 2.8.5, DataStore 1.3.0 |
+
 ### Phase 1 — 측정 파이프라인 ✅ **완료 (2026-09-06)**
 
 `NetworkStatsDataSource`, `UsagePermissionChecker`, Room 스냅샷 적재(`UsageSnapshotEntity`/`DailyUsageEntity`/`LedgerEntity`/`BlockEventEntity` 4종 + `Converters` + `DataQuotaDatabase`), `SettingsRepository`(DataStore, 설정 항목 9종), `UsageRepositoryImpl`/`LedgerRepositoryImpl`. `QuotaMonitorService`(FGS) + `BootReceiver`는 생명주기·알림 골격만 — 적응형 폴링 루프(5분/2분/30초)와 자정 경과 감지는 실기기 장기 관찰이 필요해 `TODO`로 남겨뒀다.
+
+→ **2026-10-04 완성.** 감시 한 주기(`MonitorTick`: 측정·지난 날 확정·판정·엔진 제어)와 루프(`QuotaMonitor`: 적응형 대기, 연결·설정이 바뀌면 즉시 깨움)로 구현했다(`d5c63c0`, `31fd743`). 동작 규칙은 FeatureSpec F6.
 
 ### Phase 2 — 도메인 정책 ✅ **완료 (2026-09-06)**
 
 `CycleCalculator`(계획서에 없던 추가 — 주기 경계 계산을 두 정책이 공유), `CycleState`/`DailyRecord`/`LedgerEntry`/`TodayStatus`/`BlockDecision`, 두 `QuotaPolicy` 구현, UseCase 5종(`GetTodayStatus`/`EvaluateBlocking`/`BorrowFromFuture`/`RedistributeTodayRemainder`/`TemporaryUnblock`).
 
 **JUnit 47종 전부 통과** (`CycleCalculator` 11, `DynamicRedistributionPolicy` 6, `FixedWithLedgerPolicy` 7, `usecase` 20, 템플릿 1). 윤년(2028-02-29)·시작일 28일·월 길이 28~31일·경계값(정확히 소진)까지 검증됨.
+
+→ **2026-10-03 변경.** 정책을 동적 재분배 하나로 통일하고 차용을 "오늘 한도만 올리기"로 다시 정의했다(`f740445`). `FixedWithLedgerPolicy`와 `RedistributeTodayRemainderUseCase`는 제거, `ConfirmPastDaysUseCase`는 추가. 단위 테스트는 감시 주기·알림·화면 상태까지 포함해 126개다(2026-10-31).
 
 ### Phase 3 — 차단 엔진 ✅ **완료 + 에뮬레이터 실측 (2026-09-06)**
 
@@ -347,17 +386,29 @@ KSP는 버전 체계가 둘로 갈려 있다. Maven 최신은 `2.3.10`이지만 
 **실기기 대신 에뮬레이터로 핵심 리스크를 실측 해소했다** — 자세한 과정은 아래 8-1절. 인스트루먼트 테스트(`VpnBlockingEngineInstrumentedTest`)가 **차단 시 인터넷 연결 실패 / 해제 시 복구**를 실제로 확인했다.
 검증: `./gradlew connectedDebugAndroidTest` (Android 16 google_apis_playstore x86_64 AVD).
 
-### Phase 4 — 본 UI
+→ 감시 루프 연동은 2026-10-04에 끝났다. 시작/중지 요청 순서가 뒤집혀 차단이 안 풀리던 문제는 요청을 한 줄로 처리하게 고쳤다(`ac1e479`).
 
-홈/히스토리/설정 3화면, 네비게이션, 권한 상태 카드.
+### Phase 4 — 본 UI ✅ **완료 (2026-10-13, 범위 조정)**
 
-### Phase 5 — 조정 기능
+계획: 홈/히스토리/설정 3화면, 네비게이션, 권한 상태 카드.
 
-차용·재분배·저축 원장, 임시 해제, 히스토리 그래프.
+결과: 홈 화면(게이지·배지·주기 요약·미리 빌리기·임시 해제·권한 안내 카드), 설정 화면(입력 검증, 차단 스위치, 차단 제외 앱 선택), 경고·차단 알림(`952ed94`, `b911a6a`, `a8d210d`). 히스토리 화면은 이번 버전에서 제외했다. 에뮬레이터에서 화면과 동작을 확인했다.
+
+### Phase 5 — 조정 기능 ✅ **완료 (범위 축소)**
+
+계획: 차용·재분배·저축 원장, 임시 해제, 히스토리 그래프.
+
+결과: 미리 빌리기(차용)와 임시 해제는 홈 화면에 들어갔고, 수동 보정은 설정 화면에서 입력한다. 재분배·저축 원장은 동적 정책으로 통일하면서 없어졌고(자정 재계산이 대신한다), 히스토리 그래프는 제외했다.
 
 ### Phase 6 — 선택 확장
 
 Shizuku 엔진(`ShizukuBlockingEngine`)으로 실제 데이터 OFF, 홈 위젯, 빠른 설정 타일.
+
+### 다음 단계 (2026-10-31)
+
+1. 리뷰 후속 R1~R3 — Always-on VPN 막기, 앱 업데이트 후 재시작, 차단 실패를 "차단 중"으로 표시하지 않기 (9절)
+2. 실기기에 설치하고 7절 체크리스트 확인. 특히 리뷰에서 나온 9~12번
+3. 나머지 리뷰 후속 R4~R9와 정리 항목 R10~R13
 
 ---
 
@@ -395,7 +446,11 @@ adb shell dumpsys connectivity
 5. 기기 재부팅 → 서비스 자동 복구, 차단 상태 유지
 6. 앱 계산 누적량 vs 시스템 설정의 데이터 사용량 → 오차 5% 이내
 7. 자정 경과 → 전날 확정, 새 할당량 산출 (기기 시각을 다음 날로 바꿔 확인)
-8. 정책 전환(동적 ↔ 고정) 시 원장 보존 및 할당량 재계산
+8. ~~정책 전환(동적 ↔ 고정) 시 원장 보존 및 할당량 재계산~~ — 정책이 하나로 통일되어 해당 없음
+9. 개발자 옵션 '모바일 데이터 항상 활성화'를 켠 채 Wi-Fi 연결 → 한도를 넘겨도 Wi-Fi 통신 정상 (9절 R5)
+10. 앱 업데이트(`adb install -r`) 후 앱을 열지 않음 → 상시 알림과 차단이 되살아나는지 (R2, 지금은 안 된다)
+11. 화면을 끈 채 자정 넘기기 → 다음 날 확정값을 `dumpsys netstats`와 대조 (R4)
+12. 차단 중 다른 VPN 앱 켜기 → 차단이 풀리고 "VPN 동의가 필요합니다" 안내가 뜨는지
 
 ---
 
@@ -417,8 +472,8 @@ adb shell dumpsys connectivity
 
 | 리스크 | 결과 |
 |---|---|
-| AGP 9 built-in Kotlin + KSP 호환성 | ✅ **해소.** 실제로 빌드가 깨졌으나 `android.disallowKotlinSourceSets=false` 한 줄로 해결. `kotlin-android` 폴백 불필요 |
-| KSP/Hilt/Room 버전 조합 | ✅ **확정.** `2.2.10-2.0.2` / `2.60.1` / `2.8.4`로 코드 생성·컴파일·단위테스트 전부 통과 |
+| AGP 9 built-in Kotlin + KSP 호환성 | ✅ **해소.** 실제로 빌드가 깨졌으나 `android.disallowKotlinSourceSets=false` 한 줄로 해결. `kotlin-android` 폴백 불필요 → 2026-10-31: KSP 2.3.x에서는 이 설정 없이 동작해 제거 |
+| KSP/Hilt/Room 버전 조합 | ✅ **확정.** `2.2.10-2.0.2` / `2.60.1` / `2.8.4`로 코드 생성·컴파일·단위테스트 전부 통과 → 2026-10-31: `2.3.13` / `2.60.1` / `2.8.5`(Kotlin 2.4.21) |
 | targetSdk 37은 미래 API 레벨 | ✅ **해소.** `android-37.0` jar를 직접 검사한 결과 계획이 전제한 API가 전부 존재하고 시그니처 일치 — `querySummaryForDevice(int, String, long, long)` → `NetworkStats$Bucket`, `VpnService.Builder`의 `addAddress`·`addRoute`·`addDisallowedApplication`·`setBlocking`·`setMetered`·`establish`, `FOREGROUND_SERVICE_TYPE_SPECIAL_USE = 1073741824` |
 | **VPN 드롭이 실제로 통신을 막는지** (가장 큰 리스크였음) | ✅ **해소 (에뮬레이터 실측, 2026-09-06).** `VpnBlockingEngineInstrumentedTest`가 차단 전 인터넷 연결 성공 → `setBlocked(true)` 후 연결 실패 → `setBlocked(false)` 후 연결 복구를 전부 확인. 8-1절 참고 |
 | Hilt 런타임 배선 | ✅ **해소 (테스트 프로세스 기준).** 인스트루먼트 테스트가 실행되며 `@AndroidEntryPoint`/`@HiltAndroidApp` 그래프가 실제로 도는 것을 확인 (단, 전체 앱 UI 흐름에서의 배선은 Phase 4에서 재확인) |
@@ -429,8 +484,46 @@ adb shell dumpsys connectivity
 |---|---|---|
 | NetworkStatsManager 실측값의 정확도(실제 통신사 청구량과 일치 여부) | 에뮬레이터는 가상 모뎀이라 진짜 셀룰러 트래픽이 없어 검증 불가. 시스템 설정 표시값 및 `dumpsys netstats`와 대조 | 실기기 확보 후 |
 | 시스템 집계와 통신사 과금 불일치 | 설정에 수동 보정값(offset) 제공 | Phase 4 |
-| `QuotaMonitorService`의 적응형 폴링 루프(시간 기반 동작) | 골격만 있고 실제 루프 미구현. 짧은 에뮬레이터 세션으론 신뢰성 있게 관찰 불가 | 실기기 장기 관찰 |
+| `QuotaMonitorService`의 적응형 폴링 루프(시간 기반 동작) | 루프는 구현됨(2026-10-04). 남은 걱정은 Doze 중 타이머 지연과 자정 확정 시점(9절 R4) | 실기기 장기 관찰 |
 | VPN 차단 시 앱들이 "연결됨"으로 오인해 재시도 폭주 | 차단 중임을 상시 알림에 명확히 표시. 필요 시 화이트리스트로 개별 완화 | Phase 4 |
 | 다른 VPN 앱과 동시 사용 불가 | 알려진 제약. Shizuku 엔진(Phase 6)이 대안 | — |
-| 상시 FGS 배터리 소모 | 적응형 폴링 + 배터리 최적화 제외로 완화. 실사용 후 주기 재조정 | 실기기 실사용 |
-| 재부팅 후 서비스 자동 복구 | `BootReceiver` 코드는 있으나 실제 재부팅 검증은 에뮬레이터 cold boot로는 실기기와 완전히 같지 않음 | 실기기 확보 후 |
+| 상시 FGS 배터리 소모 | 적응형 폴링 + 배터리 최적화 제외로 완화(앱 안 안내는 없어 7절 `deviceidle whitelist` 명령으로 제외). 차단할 수 없는 상태의 30초 폴링은 줄인다(9절 R6). 실사용 후 주기 재조정 | 실기기 실사용 |
+| 재부팅 후 서비스 자동 복구 | `BootReceiver` 코드는 있으나 실제 재부팅 검증은 에뮬레이터 cold boot로는 실기기와 완전히 같지 않음. 앱 업데이트 후 복구는 미구현(9절 R2) | 실기기 확보 후 |
+| Always-on VPN 설정 | 설계와 맞지 않아 켜면 평소에도 고정 알림이 뜨거나 통신이 막힌다. 매니페스트로 선택 자체를 막는다(9절 R1, 2-2절) | 다음 작업 |
+| 차단 엔진 실패가 드러나지 않음 | 엔진이 터널 수립 결과를 기다리지 않아, 실패해도 "차단 중"으로 표시된다(9절 R3) | 다음 작업 |
+
+---
+
+## 9. 코드 리뷰 (2026-10-31)
+
+**대상:** `main...ccr-f1ce7b1b-l6w51a` — feature 브랜치 18커밋(`a5f75ab`~`a8d210d`)과 빌드 갱신 6커밋(`89ed5b6`~`f393db7`). 자동 리뷰가 낸 후보를 코드·AOSP 소스·공식 문서로 하나씩 확인해 맞는 것만 남겼다. 실기기·에뮬레이터 실행 없이 정적으로 확인한 결과다.
+
+### 9-1. 바로 반영한 것
+
+`./gradlew build`가 lint 오류(`BIND_VPN_SERVICE`) 때문에 실패하던 상태를 고쳤다. 내용은 6절 Phase 0의 "2026-10-31 갱신" 표에 있다.
+
+### 9-2. 후속 작업
+
+| ID | 심각도 | 위치 | 문제 | 대책 |
+|---|---|---|---|---|
+| R1 | 중 | `AndroidManifest.xml` VPN 서비스, `DataQuotaVpnService.kt:61-69` | Always-on VPN을 켜면 평소(터널 없음)에 닫을 수 없는 "연결 실패" 알림이 뜨고, 'VPN 없는 연결 차단'까지 켜면 평소에도 모든 통신이 막힌다. 시스템이 보내는 `android.net.VpnService` 시작 요청은 명령 처리 `when`에 분기가 없어 무시된다 | VPN 서비스에 `<meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />` |
+| R2 | 중 | `BootReceiver.kt:12`, 매니페스트 리시버 | 앱을 업데이트하면 프로세스와 함께 감시 서비스와 VPN이 꺼지는데, 다시 켜는 건 부팅과 앱 실행뿐이다. `adb install -r` 뒤 앱을 열지 않으면 차단이 풀린 채로 남는다 | 리시버에 `MY_PACKAGE_REPLACED` 추가. 이 브로드캐스트는 백그라운드 FGS 시작 제한의 예외다 |
+| R3 | 중하 | `VpnBlockingEngine.kt:41-44`, `MonitorTick.kt:169-170` | `setBlocked(true)`가 `startService` 호출만으로 성공을 돌려줘, 터널 수립(`establish`)이 실패해도 "차단했습니다" 알림과 "차단 중" 표시가 나간다. 서비스의 `lastError`는 아무도 읽지 않아 `ENGINE_FAILURE`도 뜨지 않는다. 동의 확인 직후 다른 VPN이 자리를 가져가는 정도로 드물지만, 앱 목적상 상태가 거짓이 된다 | `setBlocked(true)`가 상태가 차단 중이 되거나 `lastError`가 생길 때까지(타임아웃 포함) 기다리게 하거나, 다음 주기에 `lastError`를 `ENGINE_FAILURE`로 보고 |
+| R4 | 중하 | `QuotaMonitor.kt:53`, `MonitorTick.kt:195-203` | FGS는 CPU를 깨워 두지 않아 기기가 잠든 동안 코루틴 대기가 멈춘다. 화면을 끈 채 자정을 넘기면 마지막 스냅샷이 늦게 찍혀 그 사이 사용량이 다음 날로 넘어갈 수 있다(2-3절) | 자정 경계만 `setExactAndAllowWhileIdle` 알람으로 깨우기(사이드로드라 `USE_EXACT_ALARM` 부담 없음). 7절 시나리오 11로 실측 |
+| R5 | 하 | `ConnectivityMonitor.kt:29-35` | Wi-Fi 예외가 "권한 없는 앱의 listen에는 FOREGROUND가 붙는다"는 플랫폼 규칙에 기댄다(2-2절). `CHANGE_NETWORK_STATE`가 생기거나 다른 앱이 셀룰러를 포그라운드로 요청하면 Wi-Fi에서도 차단되어 Wi-Fi까지 막힌다 | 전제를 코드 주석에 남기기. 근본적으로는 자기 앱을 VPN에서 빼고 `registerDefaultNetworkCallback()`으로 판정 |
+| R6 | 하 | `PollingPolicy.kt:24-33`, `MonitorTick.kt:105-110` | 차단 기능을 껐거나 VPN 동의가 없어 차단할 수 없는데도, 한도를 넘으면 자정까지 30초마다 측정한다 | 판정 이유가 `BLOCKING_DISABLED`이거나 문제가 `VPN_CONSENT_REQUIRED`이면 5분 |
+| R7 | 하 | `SettingsViewModel.kt:111-117` | 차단 제외 앱을 빠르게 연달아 고르면 두 번째 저장이 옛 목록을 기준으로 해서 첫 선택이 사라진다 | DataStore `edit {}` 안에서 읽고 고쳐 쓰기 |
+| R8 | 하 | `HomeScreen.kt:77-81` | 주석은 "두 번 거부했을 때만"인데, 코드는 첫 거부에도 바로 알림 설정 화면을 연다 | `shouldShowRequestPermissionRationale`로 영구 거부일 때만 이동 |
+| R9 | 하 | `UsagePermissionChecker.kt:20-27` | `unsafeCheckOpNoThrow`는 API 36에서 deprecated(컴파일 경고). `MODE_DEFAULT`(예: `pm grant`로 부여)를 '권한 없음'으로 본다. 2-1절의 `adb appops set`은 `MODE_ALLOWED`라 영향 없다 | `checkOpNoThrow`(API 19+)로 바꾸고, `MODE_DEFAULT`면 `checkSelfPermission(PACKAGE_USAGE_STATS)`로 판정 |
+| R10 | 정리 | 여러 곳 | 호출되지 않는 코드: `HomeViewModel`에 주입만 된 `GetTodayStatusUseCase` 인스턴스, `UsageSnapshotDao.latest`·`observeBetween`, `SettingsRepository.setMonthlyQuotaBytes`·`setCycleStartDay`, `ConnectivityMonitor.isWifiConnected`. `activeEngineId`는 Shizuku용 예약으로 둔다 | 삭제 |
+| R11 | 정리 | `HomeBadge.kt:30`, `QuotaAlertPolicy.kt:69-70` | 경고 판정 공식이 두 곳에 똑같이 있다. 한쪽만 바뀌면 배지와 경고 알림의 기준이 어긋난다 | 함수 하나로 합치기 |
+| R12 | 정리 | `UsageSnapshotEntity.kt:11`, `DailyUsageEntity` | `usage_snapshot`에 `(cycleStartMs, timestampMs)` 인덱스가 없다(지금 규모에선 영향 작음). `carriedInBytes`/`borrowedBytes`는 항상 0이다 | 손볼 때는 DB 버전 2 + AutoMigration(`1.json`이 있어 가능). 버전을 안 올리면 이미 설치된 기기에서 앱이 시작할 때 Room이 예외를 던진다 |
+| R13 | 정리 | `QuotaMonitorService.kt:44` | lint `InlinedApi`: minSdk 30인데 API 34 상수를 쓴다. 실사용 기기가 Android 14 이상이면 영향 없다 | 경고를 없애려면 `SDK_INT >= 34` 분기 |
+
+이미 명세에 적힌 한계라 새 항목으로 세지 않은 것: 차단 중에 차단 제외 앱을 바꾸면 다음 차단부터 적용된다(FeatureSpec F9·6절).
+
+### 9-3. 확인 후 기각하거나 범위를 좁힌 후보
+
+- "Wi-Fi 연결 중에도 셀룰러가 살아 있으면 차단이 걸려 Wi-Fi까지 막힌다" → 기본 설정에서는 일어나지 않는다. 이 앱에는 `CHANGE_NETWORK_STATE`가 없어 백그라운드 셀룰러가 '끊김'으로 보고된다(합쳐진 매니페스트와 AOSP 소스로 확인). 전제에 기대므로 R5로 낮춰 남겼다.
+- "인덱스는 스키마 버전 1이라 마이그레이션 없이 추가할 수 있다" → 틀렸다. 설치된 v1 DB가 있으면 identity hash가 달라져 Room이 시작할 때 예외를 던진다. R12에 반영했다.
+- "Doze 중 30초 폴링이 멈춰 한도를 넘겨도 차단이 안 된다" → 데이터가 오가는 동안은 대체로 CPU가 깨어 있어 폴링이 돈다. 실제로 영향이 큰 쪽은 자정 경계라 R4로 범위를 좁혔다.
