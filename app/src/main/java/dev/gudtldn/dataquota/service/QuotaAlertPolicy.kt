@@ -56,7 +56,7 @@ object QuotaAlertPolicy {
         }
 
         var warnedDate = memory.warnedDate
-        if (warnedDate != status.date && reachedWarning(status, warnThresholdPercent)) {
+        if (warnedDate != status.date && status.hasReachedWarning(warnThresholdPercent)) {
             if (!status.isBlocked && !blockStarted) {
                 alerts += warningAlert(status, warnThresholdPercent)
             }
@@ -65,9 +65,6 @@ object QuotaAlertPolicy {
 
         return AlertEvaluation(alerts, AlertMemory(status.isBlocked, status.date, warnedDate))
     }
-
-    private fun reachedWarning(status: TodayStatus, warnThresholdPercent: Int): Boolean =
-        status.allowanceBytes > 0 && status.usedBytes * 100 >= status.allowanceBytes * warnThresholdPercent
 
     private fun warningAlert(status: TodayStatus, warnThresholdPercent: Int) = QuotaAlert(
         kind = AlertKind.WARNING,

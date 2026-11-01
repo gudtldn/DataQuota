@@ -61,13 +61,7 @@ class UsageRepositoryImpl @Inject constructor(
         usageSnapshotDao.deleteOlderCycles(cycleStartMs)
     }
 
-    private fun DailyUsageEntity.toDomain() = DailyRecord(
-        date = date, usedBytes = usedBytes, allowanceBytes = allowanceBytes,
-        carriedInBytes = carriedInBytes, borrowedBytes = borrowedBytes,
-    )
+    private fun DailyUsageEntity.toDomain() = DailyRecord(date = date, usedBytes = usedBytes, allowanceBytes = allowanceBytes)
 
-    private fun DailyRecord.toEntity() = DailyUsageEntity(
-        date = date, usedBytes = usedBytes, allowanceBytes = allowanceBytes,
-        carriedInBytes = carriedInBytes, borrowedBytes = borrowedBytes,
-    )
+    private fun DailyRecord.toEntity() = DailyUsageEntity(date = date, usedBytes = usedBytes, allowanceBytes = allowanceBytes)
 }

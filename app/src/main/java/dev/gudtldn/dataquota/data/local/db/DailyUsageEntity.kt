@@ -10,6 +10,4 @@ data class DailyUsageEntity(
     @PrimaryKey val date: LocalDate,
     val usedBytes: Long,
     val allowanceBytes: Long,
-    val carriedInBytes: Long = 0,
-    val borrowedBytes: Long = 0,
 )

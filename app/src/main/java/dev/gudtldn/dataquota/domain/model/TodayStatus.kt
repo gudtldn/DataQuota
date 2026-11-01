@@ -17,4 +17,11 @@ data class TodayStatus(
     /** 오늘까지의 페이스를 주기 전체로 외삽했을 때 예상되는 누적 사용량입니다. */
     val projectedCycleEndUsageBytes: Long,
     val isBlocked: Boolean,
-)
+) {
+    /**
+     * 오늘 한도의 [warnThresholdPercent]% 이상을 썼는지 판정합니다. 한도가 0이면 비율을 계산할 수 없으므로 경고로 보지 않습니다.
+     * 홈 화면 배지와 경고 알림이 같은 기준을 쓰도록 판정은 여기 한 곳에만 둡니다.
+     */
+    fun hasReachedWarning(warnThresholdPercent: Int): Boolean =
+        allowanceBytes > 0 && usedBytes * 100 >= allowanceBytes * warnThresholdPercent
+}
