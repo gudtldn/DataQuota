@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,10 +76,15 @@ fun HomeScreen(viewModel: HomeViewModel, onOpenSettings: () -> Unit, modifier: M
     val vpnConsentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         viewModel.refreshPermissions()
     }
+    val activity = LocalActivity.current
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.refreshPermissions()
-        // 권한 창이 더 이상 뜨지 않는 상태(두 번 거부)에서는 시스템 알림 설정으로 보냅니다.
-        if (!granted) context.startActivity(viewModel.notificationSettingsIntent())
+        // 권한 창이 더 이상 뜨지 않는 상태(두 번 거부)에서만 시스템 알림 설정으로 보냅니다. 거부 직후에도 설명을 보여 줄 수
+        // 있는 상태(rationale이 true)라면 방금 한 번 거부한 것이므로 사용자의 선택을 그대로 둡니다.
+        // 이 권한 요청은 Android 13 이상에서만 띄우므로(아래 onGrantNotifications) 결과도 13 이상에서만 옵니다.
+        val permanentlyDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        if (!granted && permanentlyDenied) context.startActivity(viewModel.notificationSettingsIntent())
     }
 
     Scaffold(

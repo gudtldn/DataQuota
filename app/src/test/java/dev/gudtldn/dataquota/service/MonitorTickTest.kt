@@ -247,4 +247,36 @@ class MonitorTickTest {
 
         assertEquals(Duration.ofMinutes(1), result.nextDelay)
     }
+
+    @Test
+    fun pollsRelaxedWhenOverAllowanceWithBlockingDisabled() {
+        source.cumulativeBytes = 150_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"), settings = settings.copy(blockingEnabled = false))
+
+        assertEquals(BlockReason.BLOCKING_DISABLED, result.decision?.reason)
+        assertEquals(PollingPolicy.RELAXED, result.nextDelay) // 차단할 수 없으니 30초마다 확인해도 할 일이 없습니다.
+    }
+
+    @Test
+    fun pollsRelaxedWhenOverAllowanceWithoutVpnConsent() {
+        source.cumulativeBytes = 150_000_000L
+        engine.available = false
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(MonitorProblem.VPN_CONSENT_REQUIRED, result.problem)
+        assertEquals(PollingPolicy.RELAXED, result.nextDelay)
+    }
+
+    @Test
+    fun keepsRetryingQuicklyAfterEngineFailure() {
+        source.cumulativeBytes = 150_000_000L
+        engine.failOnSetBlocked = true
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(MonitorProblem.ENGINE_FAILURE, result.problem)
+        assertEquals(PollingPolicy.URGENT, result.nextDelay) // 일시적인 실패일 수 있어 곧바로 다시 시도합니다.
+    }
 }

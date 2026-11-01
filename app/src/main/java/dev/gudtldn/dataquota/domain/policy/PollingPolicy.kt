@@ -7,10 +7,13 @@ import java.time.Duration
  *
  * 한도가 임박할수록 자주 확인해야 초과량을 줄일 수 있습니다. 반대로 이미 차단 중이거나 셀룰러가 아니면
  * 사용량이 늘 일이 없으므로 가장 긴 주기로 쉽니다(연결 상태가 바뀌면 루프가 즉시 깨어납니다).
+ * 차단할 수 없는 상태(차단 기능 꺼짐, VPN 동의 없음)에서 이미 한도를 넘었다면 자주 확인해도 할 일이 없으므로 역시 길게 쉽니다.
+ * 한도에 닿기 전에는 경고 알림 때문에 평소처럼 확인합니다.
  *
  * | 상태 | 주기 |
  * |---|---|
  * | 차단 중, 또는 셀룰러가 아님 | 5분 |
+ * | 차단할 수 없고 이미 한도를 넘음 | 5분 |
  * | 잔량 50% 초과 | 5분 |
  * | 잔량 20% 이상 50% 이하 | 2분 |
  * | 잔량 20% 미만, 또는 한도가 0 | 30초 |
@@ -21,8 +24,15 @@ object PollingPolicy {
     val MODERATE: Duration = Duration.ofMinutes(2)
     val URGENT: Duration = Duration.ofSeconds(30)
 
-    fun nextInterval(remainingBytes: Long, allowanceBytes: Long, isBlocked: Boolean, isCellular: Boolean): Duration {
+    fun nextInterval(
+        remainingBytes: Long,
+        allowanceBytes: Long,
+        isBlocked: Boolean,
+        isCellular: Boolean,
+        canBlock: Boolean = true,
+    ): Duration {
         if (isBlocked || !isCellular) return RELAXED
+        if (!canBlock && remainingBytes < 0) return RELAXED
         if (allowanceBytes <= 0) return URGENT
 
         val remainingRatio = remainingBytes.toDouble() / allowanceBytes.toDouble()

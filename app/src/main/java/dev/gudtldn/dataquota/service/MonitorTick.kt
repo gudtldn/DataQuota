@@ -2,6 +2,7 @@ package dev.gudtldn.dataquota.service
 
 import dev.gudtldn.dataquota.blocking.BlockingEngine
 import dev.gudtldn.dataquota.domain.model.BlockDecision
+import dev.gudtldn.dataquota.domain.model.BlockReason
 import dev.gudtldn.dataquota.domain.model.CycleCalculator
 import dev.gudtldn.dataquota.domain.model.DailyRecord
 import dev.gudtldn.dataquota.domain.model.MonitorSettings
@@ -107,6 +108,7 @@ class MonitorTick @Inject constructor(
             allowanceBytes = status.allowanceBytes,
             isBlocked = isBlockedNow,
             isCellular = input.isCellular,
+            canBlock = decision.reason != BlockReason.BLOCKING_DISABLED && problem != MonitorProblem.VPN_CONSENT_REQUIRED,
         )
         return TickResult(
             status = status.copy(isBlocked = isBlockedNow),

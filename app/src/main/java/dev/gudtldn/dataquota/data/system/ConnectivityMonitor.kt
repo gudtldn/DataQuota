@@ -14,11 +14,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Wi-Fi/셀룰러 연결 상태를 각각 독립적으로 관찰합니다.
+ * 셀룰러로 통신하고 있는지 관찰합니다.
  *
  * 핵심 주의점: VPN 차단이 켜지면 시스템의 "기본 네트워크"가 VPN으로 바뀌어 판정이 왜곡됩니다.
- * 그래서 기본 네트워크를 보는 대신 [NetworkRequest.Builder.addTransportType]로 셀룰러/Wi-Fi
- * 각각을 명시적으로 요청해, VPN 활성 여부와 무관하게 "그 전송수단이 실제로 붙어 있는가"만 봅니다.
+ * 그래서 기본 네트워크를 보는 대신 [NetworkRequest.Builder.addTransportType]로 셀룰러를 명시적으로 요청해
+ * VPN 활성 여부와 무관하게 봅니다.
+ *
+ * 전제: 셀룰러는 Wi-Fi에 붙은 뒤에도 백그라운드 망으로 남는 경우가 많습니다('모바일 데이터 항상 활성화'는 기본값이 켜짐).
+ * 그런데도 Wi-Fi로 바뀌면 끊김으로 보이는 것은, `CHANGE_NETWORK_STATE` 권한이 없는 앱의 listen 요청에 시스템이
+ * `NET_CAPABILITY_FOREGROUND`를 자동으로 붙여 백그라운드 망을 빼고 보여 주기 때문입니다. 이 권한이 생기면(라이브러리가
+ * 끌어오는 경우 포함) Wi-Fi에서도 셀룰러가 연결됨으로 보여 차단이 걸리고, 전체 드롭 VPN이라 Wi-Fi까지 막힙니다.
+ * 자세한 내용은 docs/DevelopmentPlan.md 2-2절을 참고하세요.
  */
 @Singleton
 class ConnectivityMonitor @Inject constructor(@ApplicationContext private val context: Context) {
@@ -27,7 +33,6 @@ class ConnectivityMonitor @Inject constructor(@ApplicationContext private val co
         get() = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     val isCellularConnected: Flow<Boolean> = observeTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-    val isWifiConnected: Flow<Boolean> = observeTransport(NetworkCapabilities.TRANSPORT_WIFI)
 
     private fun observeTransport(transportType: Int): Flow<Boolean> = callbackFlow {
         val request = NetworkRequest.Builder()

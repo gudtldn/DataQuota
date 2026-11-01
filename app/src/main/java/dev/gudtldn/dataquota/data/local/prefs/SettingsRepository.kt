@@ -105,15 +105,17 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         }
     }
 
-    suspend fun setMonthlyQuotaBytes(value: Long) = context.dataStore.edit { it[Keys.MONTHLY_QUOTA_BYTES] = value }
-    suspend fun setCycleStartDay(value: Int) {
-        require(value in 1..28) { "cycleStartDay must be 1..28, got $value" }
-        context.dataStore.edit { it[Keys.CYCLE_START_DAY] = value }
-    }
     suspend fun setBlockingEnabled(value: Boolean) = context.dataStore.edit { it[Keys.BLOCKING_ENABLED] = value }
-    suspend fun setWhitelistedPackages(value: Set<String>) = context.dataStore.edit { it[Keys.WHITELISTED_PACKAGES] = value }
-    suspend fun setWarnThresholdPercent(value: Int) = context.dataStore.edit { it[Keys.WARN_THRESHOLD_PERCENT] = value }
-    suspend fun setManualOffsetBytes(value: Long) = context.dataStore.edit { it[Keys.MANUAL_OFFSET_BYTES] = value }
+
+    /**
+     * 차단 제외 목록에 앱을 넣거나 뺍니다. 읽기와 쓰기를 한 번의 `edit` 안에서 해서, 빠르게 연달아 바꿔도
+     * 앞선 변경이 덮어써지지 않습니다.
+     */
+    suspend fun toggleWhitelistedPackage(packageName: String) = context.dataStore.edit {
+        val current = it[Keys.WHITELISTED_PACKAGES] ?: emptySet()
+        it[Keys.WHITELISTED_PACKAGES] = if (packageName in current) current - packageName else current + packageName
+    }
+
     suspend fun setGraceUnblockUntilMs(value: Long) = context.dataStore.edit { it[Keys.GRACE_UNBLOCK_UNTIL_MS] = value }
     suspend fun setActiveEngineId(value: String) = context.dataStore.edit { it[Keys.ACTIVE_ENGINE_ID] = value }
 

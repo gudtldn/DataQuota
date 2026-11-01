@@ -52,8 +52,13 @@ class SettingsViewModel @Inject constructor(
                     loaded = true,
                     form = SettingsFormParser.toForm(saved),
                     blockingEnabled = saved.blockingEnabled,
-                    whitelistedPackages = saved.whitelistedPackages,
                 )
+            }
+        }
+        // 차단 제외 앱은 저장된 값을 그대로 따라가게 해서, 화면 표시와 저장 내용이 어긋나지 않게 합니다.
+        viewModelScope.launch {
+            settingsRepository.whitelistedPackages.collect { packages ->
+                _uiState.update { it.copy(whitelistedPackages = packages) }
             }
         }
         viewModelScope.launch {
@@ -109,11 +114,6 @@ class SettingsViewModel @Inject constructor(
 
     /** 앱을 차단 제외 목록에 넣거나 뺍니다. 이미 차단 중이면 다음 차단부터 적용됩니다. */
     fun toggleWhitelisted(packageName: String) {
-        viewModelScope.launch {
-            val current = _uiState.value.whitelistedPackages
-            val updated = if (packageName in current) current - packageName else current + packageName
-            settingsRepository.setWhitelistedPackages(updated)
-            _uiState.update { it.copy(whitelistedPackages = updated) }
-        }
+        viewModelScope.launch { settingsRepository.toggleWhitelistedPackage(packageName) }
     }
 }
