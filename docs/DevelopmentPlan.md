@@ -1,9 +1,9 @@
 # DataQuota — 요금제 데이터 일할 관리 앱 개발 계획
 
 > 작성일: 2026-08-02
-> 최종 갱신: 2026-10-31 (빌드 기반 최신화 + 코드 리뷰 결과 반영 — 6절 Phase 0 갱신, 9절)
+> 최종 갱신: 2026-11-01 (코드 리뷰 후속 작업 R1~R13 반영 — 9-4절)
 > **정책·차용·수동 보정 규칙은 [FeatureSpec.md](FeatureSpec.md)가 최신입니다.** 아래 2-4절의 두 정책(동적/고정+원장) 구상은 동적 정책 하나로 통일되었습니다.
-> 상태: **MVP 완료 (2026-10-13).** 감시 루프·홈 화면·설정 화면·경고/차단 알림까지 구현했고 단위 테스트 126개가 통과한다. 2026-10-31에 빌드 기반을 최신으로 올리고(`./gradlew build` 통과) 코드 리뷰를 했다. 남은 일은 리뷰 후속 작업(9절)과 실기기 검증(7절)이다.
+> 상태: **MVP 완료 (2026-10-13).** 감시 루프·홈 화면·설정 화면·경고/차단 알림까지 구현했고 단위 테스트 126개가 통과한다. 2026-10-31에 빌드 기반을 최신으로 올리고 코드 리뷰를 했으며, 2026-11-01에 리뷰 후속 작업을 모두 반영했다(9-4절). 남은 일은 실기기 검증(7절)이다.
 
 ---
 
@@ -15,7 +15,7 @@
 
 ### 현재 프로젝트 상태
 
-MVP 구현 완료(2026-10-31 기준). 기능별 동작과 구현 상태는 [FeatureSpec.md](FeatureSpec.md)를 본다.
+MVP 구현 완료(2026-11-01 기준). 기능별 동작과 구현 상태는 [FeatureSpec.md](FeatureSpec.md)를 본다.
 
 | 항목 | 값 |
 |---|---|
@@ -24,7 +24,8 @@ MVP 구현 완료(2026-10-31 기준). 기능별 동작과 구현 상태는 [Feat
 | AGP / Gradle / Kotlin | 9.5.0 / 9.8.2 / 2.4.21 |
 | Compose BOM | 2026.09.00 |
 | **KSP / Hilt / Room** | **`2.3.13` / `2.60.1` / `2.8.5`** (Room 스키마는 Room Gradle 플러그인으로 내보낸다) |
-| 빌드 확인 | `./gradlew build` 통과 — lint 오류 0, 단위 테스트 126개. 인스트루먼트 테스트는 2026-09-06 에뮬레이터에서 통과했고, 이번 갱신 뒤에는 컴파일만 확인했다 |
+| 빌드 확인 | `./gradlew build` 통과 — lint 오류 0, 단위 테스트 136개. 인스트루먼트 테스트(VPN 차단, DB 마이그레이션)는 컴파일만 확인했다 — VPN 차단 테스트는 2026-09-06 에뮬레이터에서 통과 |
+| DB | Room 스키마 버전 2 (1 → 2 AutoMigration) |
 | 소스 | 2-5절 패키지 구조대로 구현. 화면은 홈·설정 두 개(히스토리 제외) |
 
 AGP 9.5는 Gradle 9.6 이상과 Android Studio Rabbit 2(2026.2.2) 이상이 필요하다. IDE를 항상 최신으로 쓴다는 전제로 맞춘 버전이다.
@@ -128,7 +129,7 @@ interface BlockingEngine {
 - `Builder`에 IPv4/IPv6 더미 주소(`10.215.173.1/32`, `fd00::1/128`)와 기본 경로(`0.0.0.0/0`, `::/0`)를 등록해 **모든 트래픽을 터널로 유인**한 뒤, tun fd에서 읽은 패킷을 어디에도 전달하지 않고 버린다. 별도 스레드에서 `read()` 후 폐기해 버퍼 포화로 인한 이상 동작을 막는다.
 - `addDisallowedApplication()`으로 **화이트리스트 앱은 터널 밖으로 우회**시킨다 (전화/문자, 통신사 앱, 메신저 등 사용자 지정).
 - `VpnService.prepare()` 동의는 최초 1회.
-- **Always-on VPN은 쓰지 않는다** (2026-10-31 정정 — 처음에는 "켜두면 견고성이 올라간다"고 적었다). 이 앱은 차단할 때만 터널을 연다. 그런데 Always-on을 켜면 시스템은 터널이 없는 평소 상태를 "연결 실패"로 보고 닫을 수 없는 알림을 띄우고, 'VPN 없는 연결 차단'까지 켜면 평소에도 모든 통신이 막힌다. 시스템이 Always-on으로 보내는 시작 요청(`android.net.VpnService` 액션)도 `DataQuotaVpnService`가 처리하지 않는다. VPN 서비스에 `android.net.VpnService.SUPPORTS_ALWAYS_ON=false` 메타데이터를 넣어 설정에서 고를 수 없게 막는다(9절 R1).
+- **Always-on VPN은 쓰지 않는다** (2026-10-31 정정 — 처음에는 "켜두면 견고성이 올라간다"고 적었다). 이 앱은 차단할 때만 터널을 연다. 그런데 Always-on을 켜면 시스템은 터널이 없는 평소 상태를 "연결 실패"로 보고 닫을 수 없는 알림을 띄우고, 'VPN 없는 연결 차단'까지 켜면 평소에도 모든 통신이 막힌다. 시스템이 Always-on으로 보내는 시작 요청(`android.net.VpnService` 액션)도 `DataQuotaVpnService`가 처리하지 않는다. VPN 서비스에 `android.net.VpnService.SUPPORTS_ALWAYS_ON=false` 메타데이터를 넣어 설정에서 고를 수 없게 막았다(9절 R1).
 - Android 14+ FGS 타입 필수 → `foregroundServiceType="specialUse"` + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 선언.
 
 **Wi-Fi 오차단 방지**
@@ -163,9 +164,9 @@ interface BlockingEngine {
 - `AlarmManager.setExactAndAllowWhileIdle` — Doze 중 호출 빈도 제한이 있어 정확한 주기를 보장하지 못한다.
 - **상시 FGS (채택)** — 배터리를 쓰지만 폴링 자체가 가벼운 작업이고, 잔량이 넉넉할 땐 5분 간격이라 실측 부담이 작다. 게다가 **상시 알림에 오늘 사용량/잔량을 띄울 수 있어 UX상 오히려 이득**이다. 개인용 앱이라 배터리 최적화 제외를 켜는 것도 부담이 없다.
 
-`BOOT_COMPLETED` 리시버로 부팅 후 자동 재시작하고, 자정 경과를 감지하면 전날 기록을 확정하고 새 날짜 레코드를 생성한다. 앱 업데이트 후 재시작(`MY_PACKAGE_REPLACED`)은 아직 없다(9절 R2).
+`BOOT_COMPLETED` 리시버로 부팅 후 자동 재시작하고, 자정 경과를 감지하면 전날 기록을 확정하고 새 날짜 레코드를 생성한다. 앱 업데이트 후에도(`MY_PACKAGE_REPLACED`) 같은 리시버가 다시 띄운다(2026-11-01, 9절 R2).
 
-**FGS는 CPU를 깨워 두지 않는다 (2026-10-31 리뷰).** FGS는 프로세스를 살려 둘 뿐이라, 기기가 잠들면 코루틴 `delay`도 함께 멈춘다. 데이터를 쓰는 동안은 대체로 CPU가 깨어 있어 폴링이 돌지만, 화면을 끈 채 자정을 넘기면 "하루가 끝나기 1초 전" 스냅샷이 늦게 찍혀 그 사이 사용량이 다음 날로 넘어갈 수 있다(Doze 중에는 다른 앱 통신도 대부분 막혀서 오차는 보통 작다). 하루 한 번인 자정 경계만 `AlarmManager.setExactAndAllowWhileIdle`로 깨우는 방안을 검토한다. 위에서 폴링용으로 기각한 이유(Doze 중 호출 빈도 제한)는 하루 1회 호출에는 해당하지 않는다(9절 R4).
+**FGS는 CPU를 깨워 두지 않는다 (2026-10-31 리뷰).** FGS는 프로세스를 살려 둘 뿐이라, 기기가 잠들면 코루틴 `delay`도 함께 멈춘다. 데이터를 쓰는 동안은 대체로 CPU가 깨어 있어 폴링이 돌지만, 화면을 끈 채 자정을 넘기면 "하루가 끝나기 1초 전" 스냅샷이 늦게 찍혀 그 사이 사용량이 다음 날로 넘어갈 수 있다(Doze 중에는 다른 앱 통신도 대부분 막혀서 오차는 보통 작다). 그래서 하루 한 번인 자정 경계만 `AlarmManager.setExactAndAllowWhileIdle`로 깨운다(`DayBoundaryAlarm`, 2026-11-01). 위에서 폴링용으로 기각한 이유(Doze 중 호출 빈도 제한)는 하루 1회 호출에는 해당하지 않는다(9절 R4).
 
 ---
 
@@ -261,7 +262,7 @@ dev.gudtldn.dataquota
 
 `monthlyQuotaBytes`, `cycleStartDay`(1~28), `policyType`, `blockingEnabled`, `whitelistedPackages`, `warnThresholdPercent`, `manualOffsetBytes`, `graceUnblockUntilMs`, `activeEngineId`
 
-> **현재 구현과 다른 점 (2026-10-31):** `policyType`은 정책이 하나라 제거됐다. 원장 타입은 `BORROWED` 하나만 남았고(저축·수동보정 제거), `DailyUsageEntity`의 `carriedInBytes`/`borrowedBytes`는 쓰이지 않아 항상 0이다. 스냅샷 정리는 주기가 바뀔 때 이전 주기만 지운다(일별 최종본만 남기는 정리는 미구현). `usage_snapshot`에는 인덱스가 없다 — 인덱스를 추가하거나 안 쓰는 열을 지우려면 DB 버전을 2로 올리고 마이그레이션해야 한다(9절 R12).
+> **현재 구현과 다른 점 (2026-10-31):** `policyType`은 정책이 하나라 제거됐다. 원장 타입은 `BORROWED` 하나만 남았고(저축·수동보정 제거), `DailyUsageEntity`의 `carriedInBytes`/`borrowedBytes`는 쓰이지 않아 항상 0이다. 스냅샷 정리는 주기가 바뀔 때 이전 주기만 지운다(일별 최종본만 남기는 정리는 미구현). 2026-11-01에 DB 버전 2로 올리며 `usage_snapshot`에 인덱스를 추가하고 안 쓰는 두 열을 지웠다(9절 R12).
 
 ---
 
@@ -275,7 +276,7 @@ dev.gudtldn.dataquota
 | `RedistributeTodayRemainderUseCase` | 오늘 남은 몫을 남은 날짜에 균등 분배 |
 | `TemporaryUnblockUseCase(minutes)` | 긴급 시 15/30/60분 한시 해제. 만료 시각을 설정에 저장하고 서비스가 자동 복구 |
 
-> **현재 구현과 다른 점 (2026-10-31):** `RedistributeTodayRemainderUseCase`는 제거됐다(아낀 몫은 자정 재계산에서 자동으로 분배된다). 지난 날의 사용량을 확정하는 `ConfirmPastDaysUseCase`가 추가됐다. `GetTodayStatusUseCase`는 정적 함수 `computeStatus`만 쓰이고, Flow를 내는 `invoke`는 호출되는 곳이 없다(9절 R10).
+> **현재 구현과 다른 점 (2026-10-31):** `RedistributeTodayRemainderUseCase`는 제거됐다(아낀 몫은 자정 재계산에서 자동으로 분배된다). 지난 날의 사용량을 확정하는 `ConfirmPastDaysUseCase`가 추가됐다. `GetTodayStatusUseCase`는 정적 함수 `computeStatus`와 주기 상태를 모으는 `observeCycle`만 남겼다(쓰이지 않던 `invoke`는 2026-11-01에 삭제, 9절 R10).
 
 ---
 
@@ -406,9 +407,9 @@ Shizuku 엔진(`ShizukuBlockingEngine`)으로 실제 데이터 OFF, 홈 위젯, 
 
 ### 다음 단계 (2026-10-31)
 
-1. 리뷰 후속 R1~R3 — Always-on VPN 막기, 앱 업데이트 후 재시작, 차단 실패를 "차단 중"으로 표시하지 않기 (9절)
-2. 실기기에 설치하고 7절 체크리스트 확인. 특히 리뷰에서 나온 9~12번
-3. 나머지 리뷰 후속 R4~R9와 정리 항목 R10~R13
+1. ~~리뷰 후속 R1~R13~~ — 2026-11-01 반영 (9-4절)
+2. 에뮬레이터에서 `./gradlew connectedDebugAndroidTest` — VPN 차단 테스트와 새 DB 마이그레이션 테스트
+3. 실기기에 설치하고 7절 체크리스트 확인. 특히 리뷰에서 나온 9~12번
 
 ---
 
@@ -448,8 +449,8 @@ adb shell dumpsys connectivity
 7. 자정 경과 → 전날 확정, 새 할당량 산출 (기기 시각을 다음 날로 바꿔 확인)
 8. ~~정책 전환(동적 ↔ 고정) 시 원장 보존 및 할당량 재계산~~ — 정책이 하나로 통일되어 해당 없음
 9. 개발자 옵션 '모바일 데이터 항상 활성화'를 켠 채 Wi-Fi 연결 → 한도를 넘겨도 Wi-Fi 통신 정상 (9절 R5)
-10. 앱 업데이트(`adb install -r`) 후 앱을 열지 않음 → 상시 알림과 차단이 되살아나는지 (R2, 지금은 안 된다)
-11. 화면을 끈 채 자정 넘기기 → 다음 날 확정값을 `dumpsys netstats`와 대조 (R4)
+10. 앱 업데이트(`adb install -r`) 후 앱을 열지 않음 → 상시 알림과 차단이 되살아나는지 (R2)
+11. 화면을 끈 채 자정 넘기기 → 다음 날 확정값을 `dumpsys netstats`와 대조하고, `adb shell dumpsys alarm`에 23:59:59 알람이 걸려 있는지 확인 (R4)
 12. 차단 중 다른 VPN 앱 켜기 → 차단이 풀리고 "VPN 동의가 필요합니다" 안내가 뜨는지
 
 ---
@@ -488,9 +489,9 @@ adb shell dumpsys connectivity
 | VPN 차단 시 앱들이 "연결됨"으로 오인해 재시도 폭주 | 차단 중임을 상시 알림에 명확히 표시. 필요 시 화이트리스트로 개별 완화 | Phase 4 |
 | 다른 VPN 앱과 동시 사용 불가 | 알려진 제약. Shizuku 엔진(Phase 6)이 대안 | — |
 | 상시 FGS 배터리 소모 | 적응형 폴링 + 배터리 최적화 제외로 완화(앱 안 안내는 없어 7절 `deviceidle whitelist` 명령으로 제외). 차단할 수 없는 상태의 30초 폴링은 줄인다(9절 R6). 실사용 후 주기 재조정 | 실기기 실사용 |
-| 재부팅 후 서비스 자동 복구 | `BootReceiver` 코드는 있으나 실제 재부팅 검증은 에뮬레이터 cold boot로는 실기기와 완전히 같지 않음. 앱 업데이트 후 복구는 미구현(9절 R2) | 실기기 확보 후 |
-| Always-on VPN 설정 | 설계와 맞지 않아 켜면 평소에도 고정 알림이 뜨거나 통신이 막힌다. 매니페스트로 선택 자체를 막는다(9절 R1, 2-2절) | 다음 작업 |
-| 차단 엔진 실패가 드러나지 않음 | 엔진이 터널 수립 결과를 기다리지 않아, 실패해도 "차단 중"으로 표시된다(9절 R3) | 다음 작업 |
+| 재부팅·업데이트 후 서비스 자동 복구 | `BootReceiver`가 두 경우 모두 처리(업데이트 후 복구는 2026-11-01 추가, 9절 R2). 실제 재부팅 검증은 에뮬레이터 cold boot로는 실기기와 완전히 같지 않음 | 실기기 확보 후 |
+| Always-on VPN 설정 | ✅ 매니페스트로 선택 자체를 막았다(9절 R1, 2-2절) | 실기기 설정 화면에서 확인 |
+| 차단 엔진 실패가 드러나지 않음 | ✅ 엔진이 터널 수립 결과를 기다리고, 실패하면 엔진 실패로 알린다(9절 R3) | — |
 
 ---
 
@@ -515,7 +516,7 @@ adb shell dumpsys connectivity
 | R7 | 하 | `SettingsViewModel.kt:111-117` | 차단 제외 앱을 빠르게 연달아 고르면 두 번째 저장이 옛 목록을 기준으로 해서 첫 선택이 사라진다 | DataStore `edit {}` 안에서 읽고 고쳐 쓰기 |
 | R8 | 하 | `HomeScreen.kt:77-81` | 주석은 "두 번 거부했을 때만"인데, 코드는 첫 거부에도 바로 알림 설정 화면을 연다 | `shouldShowRequestPermissionRationale`로 영구 거부일 때만 이동 |
 | R9 | 하 | `UsagePermissionChecker.kt:20-27` | `unsafeCheckOpNoThrow`는 API 36에서 deprecated(컴파일 경고). `MODE_DEFAULT`(예: `pm grant`로 부여)를 '권한 없음'으로 본다. 2-1절의 `adb appops set`은 `MODE_ALLOWED`라 영향 없다 | `checkOpNoThrow`(API 19+)로 바꾸고, `MODE_DEFAULT`면 `checkSelfPermission(PACKAGE_USAGE_STATS)`로 판정 |
-| R10 | 정리 | 여러 곳 | 호출되지 않는 코드: `HomeViewModel`에 주입만 된 `GetTodayStatusUseCase` 인스턴스, `UsageSnapshotDao.latest`·`observeBetween`, `SettingsRepository.setMonthlyQuotaBytes`·`setCycleStartDay`, `ConnectivityMonitor.isWifiConnected`. `activeEngineId`는 Shizuku용 예약으로 둔다 | 삭제 |
+| R10 | 정리 | 여러 곳 | 호출되지 않는 코드: `GetTodayStatusUseCase.invoke`(인스턴스 자체는 `observeCycle`로 쓰인다 — 처음 리뷰에서 "주입만 됐다"고 잘못 적었다), `UsageSnapshotDao.latest`·`observeBetween`, `SettingsRepository.setMonthlyQuotaBytes`·`setCycleStartDay`, `ConnectivityMonitor.isWifiConnected`. `activeEngineId`는 Shizuku용 예약으로 둔다 | 삭제 |
 | R11 | 정리 | `HomeBadge.kt:30`, `QuotaAlertPolicy.kt:69-70` | 경고 판정 공식이 두 곳에 똑같이 있다. 한쪽만 바뀌면 배지와 경고 알림의 기준이 어긋난다 | 함수 하나로 합치기 |
 | R12 | 정리 | `UsageSnapshotEntity.kt:11`, `DailyUsageEntity` | `usage_snapshot`에 `(cycleStartMs, timestampMs)` 인덱스가 없다(지금 규모에선 영향 작음). `carriedInBytes`/`borrowedBytes`는 항상 0이다 | 손볼 때는 DB 버전 2 + AutoMigration(`1.json`이 있어 가능). 버전을 안 올리면 이미 설치된 기기에서 앱이 시작할 때 Room이 예외를 던진다 |
 | R13 | 정리 | `QuotaMonitorService.kt:44` | lint `InlinedApi`: minSdk 30인데 API 34 상수를 쓴다. 실사용 기기가 Android 14 이상이면 영향 없다 | 경고를 없애려면 `SDK_INT >= 34` 분기 |
@@ -527,3 +528,23 @@ adb shell dumpsys connectivity
 - "Wi-Fi 연결 중에도 셀룰러가 살아 있으면 차단이 걸려 Wi-Fi까지 막힌다" → 기본 설정에서는 일어나지 않는다. 이 앱에는 `CHANGE_NETWORK_STATE`가 없어 백그라운드 셀룰러가 '끊김'으로 보고된다(합쳐진 매니페스트와 AOSP 소스로 확인). 전제에 기대므로 R5로 낮춰 남겼다.
 - "인덱스는 스키마 버전 1이라 마이그레이션 없이 추가할 수 있다" → 틀렸다. 설치된 v1 DB가 있으면 identity hash가 달라져 Room이 시작할 때 예외를 던진다. R12에 반영했다.
 - "Doze 중 30초 폴링이 멈춰 한도를 넘겨도 차단이 안 된다" → 데이터가 오가는 동안은 대체로 CPU가 깨어 있어 폴링이 돈다. 실제로 영향이 큰 쪽은 자정 경계라 R4로 범위를 좁혔다.
+
+### 9-4. 후속 작업 반영 (2026-11-01)
+
+| ID | 반영 내용 | 검증 |
+|---|---|---|
+| R1 | VPN 서비스에 `SUPPORTS_ALWAYS_ON=false` | 합쳐진 매니페스트에서 확인 |
+| R2 | `BootReceiver`가 `MY_PACKAGE_REPLACED`도 처리 | 합쳐진 매니페스트에서 확인. 실기기 시나리오 10 |
+| R3 | `VpnBlockingEngine.setBlocked(true)`가 상태가 차단 중으로 바뀔 때까지(최대 5초) 기다리고, 오류나 시간 초과면 실패를 돌려준다 → 감시 루프가 `ENGINE_FAILURE`로 알린다 | 단위 테스트 3개(`VpnBlockingEngineTest`) |
+| R4 | `DayBoundaryAlarm`이 매일 23:59:59에 정확한 알람(`setExactAndAllowWhileIdle`)으로 루프를 깨우고, `DayBoundaryReceiver`가 30초 wakelock을 잡는다. 권한 `USE_EXACT_ALARM`(API 32 이하는 `SCHEDULE_EXACT_ALARM`), `WAKE_LOCK` | 알람 시각 단위 테스트 2개. 실기기 시나리오 11 |
+| R5 | `ConnectivityMonitor` 주석에 전제(`CHANGE_NETWORK_STATE` 없음)를 적었다. 판정 방식은 그대로 둔다 — 자기 앱을 VPN에서 빼면 같은 프로세스에서 "차단되는지"를 확인하는 `VpnBlockingEngineInstrumentedTest`가 VPN을 우회해 검증이 깨지기 때문이다 | 합쳐진 매니페스트에 `CHANGE_NETWORK_STATE` 없음 확인 |
+| R6 | `PollingPolicy`에 `canBlock`: 차단 기능이 꺼졌거나 VPN 동의가 없는데 이미 한도를 넘었으면 5분. 한도 전에는 경고 알림 때문에 평소대로 | 단위 테스트 5개(정책 2, `MonitorTick` 3) |
+| R7 | `SettingsRepository.toggleWhitelistedPackage`가 한 번의 `edit` 안에서 읽고 쓴다. 화면은 저장된 목록을 구독한다 | 빌드 |
+| R8 | 영구 거부(`shouldShowRequestPermissionRationale`가 false)일 때만 알림 설정 화면으로 보낸다 | 빌드·lint |
+| R9 | `checkOpNoThrow`로 교체, `MODE_DEFAULT`면 `checkSelfPermission`으로 판정 | 컴파일 경고 0 |
+| R10 | `GetTodayStatusUseCase.invoke`, `UsageSnapshotDao.latest`·`observeBetween`, `ConnectivityMonitor.isWifiConnected`, 쓰이지 않던 설정 setter 4개(`setMonthlyQuotaBytes`·`setCycleStartDay`·`setWarnThresholdPercent`·`setManualOffsetBytes`) 삭제. `activeEngineId`는 유지 | 빌드 |
+| R11 | `TodayStatus.hasReachedWarning` 하나로 합쳐 배지와 경고 알림이 같이 쓴다 | 기존 배지·알림 테스트 통과 |
+| R12 | DB 버전 2: 인덱스 추가, 두 열 삭제, `AutoMigration(1 → 2)` | 생성된 마이그레이션 SQL을 SQLite에서 v1 DB에 적용 → 결과가 `2.json` 스키마와 같고 데이터 보존. 인스트루먼트 테스트 `DataQuotaDatabaseMigrationTest` 추가(에뮬레이터에서 실행 필요) |
+| R13 | Android 14 미만에서는 타입 없이 `startForeground` | lint `InlinedApi` 0 |
+
+결과: `./gradlew clean build assembleDebugAndroidTest` 통과 — lint 오류 0(경고 8개는 템플릿 잔재), 단위 테스트 136개, 컴파일 경고 0.
