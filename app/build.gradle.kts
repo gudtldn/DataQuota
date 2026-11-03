@@ -65,6 +65,10 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.uiautomator)
     androidTestImplementation(libs.androidx.room.testing)
+    // room-migration(2.8.5)은 serialization 1.8.1을 요구하지만, androidTest 클래스패스는 debugRuntimeClasspath와
+    // 일관되게 해석되고 거기서 lifecycle/savedstate가 1.7.3으로 고정해 AbstractMethodError가 납니다.
+    // androidTest에서는 올릴 수 없어서 debug 런타임을 올립니다(release에는 영향이 없습니다).
+    debugImplementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.9.0")
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

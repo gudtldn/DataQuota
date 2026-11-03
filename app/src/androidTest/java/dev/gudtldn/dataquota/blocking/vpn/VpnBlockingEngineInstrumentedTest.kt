@@ -1,5 +1,7 @@
 package dev.gudtldn.dataquota.blocking.vpn
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,6 +39,10 @@ class VpnBlockingEngineInstrumentedTest {
         waitUntil(timeoutMs = 8000) { engine.state.value.isBlocking }
         assertTrue("상태가 isBlocking=true로 반영돼야 한다", engine.state.value.isBlocking)
 
+        // 엔진이 isBlocking=true를 올린 직후에도 OS는 아직 VPN 네트워크를 CONNECTING으로 두고 있어
+        // 기본 네트워크가 바뀌기 전에는 연결이 새어 나갑니다(logcat으로 확인). 전환이 끝나길 기다립니다.
+        waitUntil(timeoutMs = 8000) { isVpnDefaultNetwork() }
+        assertTrue("OS의 기본 네트워크가 VPN으로 바뀌어야 한다", isVpnDefaultNetwork())
         assertFalse("차단 중에는 인터넷에 연결되면 안 된다", canReachInternet(timeoutMs = 3000))
 
         val unblockResult = engine.setBlocked(false)
@@ -44,7 +50,15 @@ class VpnBlockingEngineInstrumentedTest {
         waitUntil(timeoutMs = 8000) { !engine.state.value.isBlocking }
         assertFalse("상태가 isBlocking=false로 반영돼야 한다", engine.state.value.isBlocking)
 
+        waitUntil(timeoutMs = 8000) { !isVpnDefaultNetwork() }
         assertTrue("해제 후에는 다시 인터넷에 연결돼야 한다", canReachInternet())
+    }
+
+    /** 현재 기본 네트워크가 VPN 전송이면 true입니다. */
+    private fun isVpnDefaultNetwork(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
     /** 8.8.8.8:53에 짧은 타임아웃으로 TCP 연결을 시도합니다. VPN이 모든 트래픽을 드롭 중이면 실패합니다. */
