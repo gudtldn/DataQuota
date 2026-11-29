@@ -1,11 +1,17 @@
 package dev.gudtldn.dataquota.ui.home
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +23,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.gudtldn.dataquota.util.ByteFormatter
 import kotlin.math.abs
@@ -38,12 +43,33 @@ fun UsageGauge(
         usedBytes > 0 -> 1f
         else -> 0f
     }
-    val fraction by animateFloatAsState(targetValue = targetFraction, label = "gaugeFraction")
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val fraction by animateFloatAsState(targetValue = targetFraction, animationSpec = tween(durationMillis = 700), label = "gaugeFraction")
+    val trackColor = color.copy(alpha = 0.16f)
 
-    Box(modifier = modifier.size(220.dp), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 22.dp.toPx()
+    // 270도 호는 아래쪽이 비어 있으므로, 원(정사각형)을 위에 맞춰 그리고 빈 아래쪽은 높이에서 뺍니다.
+    BoxWithConstraints(modifier = modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f / VISIBLE_HEIGHT_RATIO)) {
+        val diameter = maxWidth
+        Box(
+            modifier = Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true).size(diameter),
+            contentAlignment = Alignment.Center,
+        ) {
+            GaugeContent(fraction, trackColor, color, usedBytes, allowanceBytes, remainingBytes)
+        }
+    }
+}
+
+@Composable
+private fun GaugeContent(
+    fraction: Float,
+    trackColor: Color,
+    color: Color,
+    usedBytes: Long,
+    allowanceBytes: Long,
+    remainingBytes: Long,
+) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val strokeWidth = size.minDimension * 0.075f
             val topLeft = Offset(strokeWidth / 2, strokeWidth / 2)
             val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
             val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
@@ -55,18 +81,17 @@ fun UsageGauge(
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = if (remainingBytes >= 0) "남은 양" else "초과",
+                text = if (remainingBytes >= 0) "오늘 남은 양" else "오늘 초과",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = ByteFormatter.format(abs(remainingBytes)),
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.displayMedium,
                 color = color,
             )
             Text(
-                text = "${ByteFormatter.format(usedBytes)} / ${ByteFormatter.format(allowanceBytes)}",
+                text = "${ByteFormatter.format(usedBytes)} 사용 · 한도 ${ByteFormatter.format(allowanceBytes)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -76,3 +101,6 @@ fun UsageGauge(
 
 private const val START_ANGLE = 135f
 private const val SWEEP_ANGLE = 270f
+
+/** 호의 양 끝(아래 45도 지점)과 선 두께까지 담는 높이입니다. 지름에 대한 비율입니다. */
+private const val VISIBLE_HEIGHT_RATIO = 0.9f

@@ -39,7 +39,7 @@ android {
 }
 
 room {
-    // Room 스키마 JSON을 남겨 마이그레이션 대비(계획서 확정 사항). 지금은 버전 1이라 diff는 없다.
+    // Room 스키마 JSON을 버전마다 남긴다(계획서 확정 사항). AutoMigration과 마이그레이션 테스트가 이 파일을 쓴다.
     schemaDirectory("$projectDir/schemas")
 }
 
@@ -47,6 +47,7 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
