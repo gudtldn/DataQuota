@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.gudtldn.dataquota.ui.theme.DataQuotaTheme
+import dev.gudtldn.dataquota.ui.theme.NumericTitle
 import kotlin.math.roundToInt
 
 /** 설정 화면입니다. 상태를 모으고 대화상자 표시만 다루며, 그리는 일은 [SettingsContent]에 맡깁니다. */
@@ -182,24 +182,20 @@ fun SettingsContent(
         }
 
         SettingsSection(title = "경고") {
+            // 값은 제목과 같은 줄 끝에 두고, 설명은 그 아래 전체 폭으로 펼칩니다.
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("경고 기준", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text = "오늘 한도의 이만큼을 쓰면 경고 알림을 보내고 배지를 바꿉니다",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape) {
-                    Text(
-                        text = "${state.form.warnThresholdPercent}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
+                Text("경고 기준", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(
+                    text = "${state.form.warnThresholdPercent}%",
+                    style = NumericTitle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
+            Text(
+                text = "오늘 한도의 이만큼을 쓰면 경고 알림을 보내고 배지를 바꿉니다",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Slider(
                 value = state.form.warnThresholdPercent.toFloat(),
                 // 눈금 점 대신 매끄럽게 움직이되 값은 5% 단위로 맞춥니다.
