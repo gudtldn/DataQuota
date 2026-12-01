@@ -30,7 +30,11 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
             CHANNEL_ID,
             "데이터 사용량 모니터링",
             NotificationManager.IMPORTANCE_LOW, // 소리와 진동 없이 상태바에만 표시합니다.
-        )
+        ).apply {
+            // 항상 떠 있는 알림이라 앱 아이콘 배지가 늘 붙어 정보가 되지 않으므로 끕니다.
+            // 채널 설정은 처음 만들 때 고정되므로 이미 설치된 기기에는 재설치 전까지 반영되지 않습니다.
+            setShowBadge(false)
+        }
         val alertChannel = NotificationChannel(
             ALERT_CHANNEL_ID,
             "경고와 차단 알림",
