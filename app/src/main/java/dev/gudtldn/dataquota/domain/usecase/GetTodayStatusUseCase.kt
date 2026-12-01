@@ -30,12 +30,13 @@ class GetTodayStatusUseCase @Inject constructor(
         cycleEnd: LocalDate,
         monthlyQuotaBytes: Long,
         manualOffsetBytes: Long = 0,
+        lastDayReserveBytes: Long = 0,
     ): Flow<CycleState> {
         return combine(
             usageRepository.observeCycleState(cycleStart, cycleEnd, monthlyQuotaBytes),
             ledgerRepository.observeLedger(cycleStart, cycleEnd),
         ) { cycle, ledger ->
-            cycle.copy(ledger = ledger, manualOffsetBytes = manualOffsetBytes)
+            cycle.copy(ledger = ledger, manualOffsetBytes = manualOffsetBytes, lastDayReserveBytes = lastDayReserveBytes)
         }
     }
 

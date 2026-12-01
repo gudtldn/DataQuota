@@ -14,7 +14,40 @@ class SettingsFormParserTest {
         cycleStartDay: String = "1",
         manualOffsetMb: String = "",
         warn: Int = 80,
-    ) = SettingsForm(quotaGb, cycleStartDay, manualOffsetMb, warn)
+        reserveMb: String = "100",
+    ) = SettingsForm(quotaGb, cycleStartDay, manualOffsetMb, warn, reserveMb)
+
+    @Test
+    fun parsesLastDayReserveInMegabytes() {
+        assertEquals(100_000_000L, valid(form(reserveMb = "100")).lastDayReserveBytes)
+        assertEquals(50_500_000L, valid(form(reserveMb = "50.5")).lastDayReserveBytes)
+        assertEquals(0L, valid(form(reserveMb = "")).lastDayReserveBytes) // 비워 두면 예비분 없이 끝까지 씁니다.
+    }
+
+    @Test
+    fun rejectsNegativeOrHugeLastDayReserve() {
+        assertNotNull(errors(form(reserveMb = "-1")).lastDayReserveMb)
+        assertNotNull(errors(form(reserveMb = "10001")).lastDayReserveMb)
+        assertNotNull(errors(form(reserveMb = "x")).lastDayReserveMb)
+    }
+
+    @Test
+    fun fillsLastDayReserveFromStoredSettings() {
+        val settings = UserSettings(
+            monthlyQuotaBytes = 2_400_000_000L,
+            cycleStartDay = 1,
+            blockingEnabled = true,
+            whitelistedPackages = emptySet(),
+            warnThresholdPercent = 80,
+            manualOffsetBytes = 0,
+            lastDayReserveBytes = 150_000_000L,
+        )
+
+        val form = SettingsFormParser.toForm(settings)
+
+        assertEquals("150", form.lastDayReserveMb)
+        assertEquals(150_000_000L, valid(form).lastDayReserveBytes)
+    }
 
     private fun valid(form: SettingsForm): ParsedSettings =
         (SettingsFormParser.parse(form) as SettingsParseResult.Valid).value

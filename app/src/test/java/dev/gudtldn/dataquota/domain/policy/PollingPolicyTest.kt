@@ -11,7 +11,21 @@ class PollingPolicyTest {
         blocked: Boolean = false,
         cellular: Boolean = true,
         canBlock: Boolean = true,
-    ) = PollingPolicy.nextInterval(remaining, allowance, blocked, cellular, canBlock)
+        lastDay: Boolean = false,
+    ) = PollingPolicy.nextInterval(remaining, allowance, blocked, cellular, canBlock, lastDay)
+
+    @Test
+    fun urgentAllDayOnLastDayOfCycle() {
+        // 마지막 날의 초과는 다음 날이 메워 주지 못하므로 잔량이 넉넉해도 30초마다 확인합니다.
+        assertEquals(PollingPolicy.URGENT, interval(remaining = 100, lastDay = true))
+    }
+
+    @Test
+    fun lastDayStillRelaxesWhenBlockedOrOffCellular() {
+        assertEquals(PollingPolicy.RELAXED, interval(remaining = 100, lastDay = true, blocked = true))
+        assertEquals(PollingPolicy.RELAXED, interval(remaining = 100, lastDay = true, cellular = false))
+        assertEquals(PollingPolicy.RELAXED, interval(remaining = 100, lastDay = true, canBlock = false))
+    }
 
     @Test
     fun relaxedWhenMoreThanHalfRemains() {

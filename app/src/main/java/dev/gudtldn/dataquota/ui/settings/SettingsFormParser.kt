@@ -10,6 +10,7 @@ data class SettingsForm(
     val cycleStartDay: String = "",
     val manualOffsetMb: String = "",
     val warnThresholdPercent: Int = 80,
+    val lastDayReserveMb: String = "",
 )
 
 /** 칸마다 검증 실패 이유를 담습니다. null이면 그 칸은 문제가 없습니다. */
@@ -17,8 +18,10 @@ data class SettingsErrors(
     val quotaGb: String? = null,
     val cycleStartDay: String? = null,
     val manualOffsetMb: String? = null,
+    val lastDayReserveMb: String? = null,
 ) {
-    val hasError: Boolean get() = quotaGb != null || cycleStartDay != null || manualOffsetMb != null
+    val hasError: Boolean
+        get() = quotaGb != null || cycleStartDay != null || manualOffsetMb != null || lastDayReserveMb != null
 }
 
 /** 검증을 통과한 값을 저장 단위(바이트, 정수)로 바꾼 결과입니다. */
@@ -27,6 +30,7 @@ data class ParsedSettings(
     val cycleStartDay: Int,
     val manualOffsetBytes: Long,
     val warnThresholdPercent: Int,
+    val lastDayReserveBytes: Long,
 )
 
 sealed interface SettingsParseResult {
@@ -46,6 +50,7 @@ object SettingsFormParser {
     private val MIN_QUOTA_GB = BigDecimal("0.1")
     private val MAX_QUOTA_GB = BigDecimal("1000")
     private val MAX_OFFSET_MB = BigDecimal("100000")
+    private val MAX_RESERVE_MB = BigDecimal("10000")
 
     const val MIN_WARN_PERCENT = 10
     const val MAX_WARN_PERCENT = 100
@@ -55,11 +60,14 @@ object SettingsFormParser {
         val cycleStartDay = form.cycleStartDay.trim().toIntOrNull()?.takeIf { it in 1..28 }
         val offsetMb = if (form.manualOffsetMb.isBlank()) BigDecimal.ZERO else parseDecimal(form.manualOffsetMb)
         val validOffsetMb = offsetMb?.takeIf { it.abs() <= MAX_OFFSET_MB }
+        val reserveMb = if (form.lastDayReserveMb.isBlank()) BigDecimal.ZERO else parseDecimal(form.lastDayReserveMb)
+        val validReserveMb = reserveMb?.takeIf { it.signum() >= 0 && it <= MAX_RESERVE_MB }
 
         val errors = SettingsErrors(
             quotaGb = if (quotaGb == null) "0.1GB 이상 1000GB 이하의 숫자를 입력해 주세요" else null,
             cycleStartDay = if (cycleStartDay == null) "1부터 28 사이의 정수를 입력해 주세요" else null,
             manualOffsetMb = if (validOffsetMb == null) "-100000MB 이상 100000MB 이하의 숫자를 입력해 주세요(비워 두면 0)" else null,
+            lastDayReserveMb = if (validReserveMb == null) "0MB 이상 10000MB 이하의 숫자를 입력해 주세요(비워 두면 0)" else null,
         )
         if (errors.hasError) return SettingsParseResult.Invalid(errors)
 
@@ -69,6 +77,7 @@ object SettingsFormParser {
                 cycleStartDay = cycleStartDay!!,
                 manualOffsetBytes = toBytes(validOffsetMb!!, BYTES_PER_MB),
                 warnThresholdPercent = form.warnThresholdPercent.coerceIn(MIN_WARN_PERCENT, MAX_WARN_PERCENT),
+                lastDayReserveBytes = toBytes(validReserveMb!!, BYTES_PER_MB),
             )
         )
     }
@@ -79,6 +88,7 @@ object SettingsFormParser {
         cycleStartDay = settings.cycleStartDay.toString(),
         manualOffsetMb = format(BigDecimal(settings.manualOffsetBytes).divide(BYTES_PER_MB)),
         warnThresholdPercent = settings.warnThresholdPercent,
+        lastDayReserveMb = format(BigDecimal(settings.lastDayReserveBytes).divide(BYTES_PER_MB)),
     )
 
     /** 쉼표를 소수점으로 받아 주고, 숫자가 아니면 null을 돌려줍니다. */

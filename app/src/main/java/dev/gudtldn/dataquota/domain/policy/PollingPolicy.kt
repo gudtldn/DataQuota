@@ -30,10 +30,13 @@ object PollingPolicy {
         isBlocked: Boolean,
         isCellular: Boolean,
         canBlock: Boolean = true,
+        isLastDay: Boolean = false,
     ): Duration {
         if (isBlocked || !isCellular) return RELAXED
         if (!canBlock && remainingBytes < 0) return RELAXED
         if (allowanceBytes <= 0) return URGENT
+        // 마지막 날의 초과는 다음 날이 메워 주지 못하므로, 차단할 수 있는 한 잔량과 관계없이 촘촘하게 확인합니다.
+        if (isLastDay && canBlock) return URGENT
 
         val remainingRatio = remainingBytes.toDouble() / allowanceBytes.toDouble()
         return when {

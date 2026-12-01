@@ -3,6 +3,7 @@ package dev.gudtldn.dataquota.service
 import android.util.Log
 import dev.gudtldn.dataquota.data.local.prefs.SettingsRepository
 import dev.gudtldn.dataquota.data.system.ConnectivityMonitor
+import dev.gudtldn.dataquota.domain.repository.UsageAlarm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -32,6 +33,7 @@ class QuotaMonitor @Inject constructor(
     private val connectivityMonitor: ConnectivityMonitor,
     private val monitorTick: MonitorTick,
     private val monitorWakeUp: MonitorWakeUp,
+    private val usageAlarm: UsageAlarm,
 ) {
     /** 코루틴이 취소될 때까지 반복합니다. 주기가 끝날 때마다 [onResult]로 결과를 알립니다. */
     suspend fun run(onResult: suspend (TickResult) -> Unit) = coroutineScope {
@@ -44,14 +46,30 @@ class QuotaMonitor @Inject constructor(
         // 연결 콜백의 첫 값이 도착할 시간을 줍니다. 그 전에 판정하면 Wi-Fi/셀룰러를 잘못 볼 수 있습니다.
         delay(STARTUP_DELAY_MS)
 
-        while (isActive) {
-            wakeUp.tryReceive() // 시작할 때 쌓인 깨우기 신호는 이번 주기에서 처리하므로 비웁니다.
-            val result = runTick(isCellular.value)
-            result?.let { report(it, onResult) }
+        try {
+            while (isActive) {
+                wakeUp.tryReceive() // 시작할 때 쌓인 깨우기 신호는 이번 주기에서 처리하므로 비웁니다.
+                val result = runTick(isCellular.value)
+                // 측정과 알람 등록 사이에 쓴 양은 알람이 세지 못하므로, 알림 표시보다 먼저 걸어서 그 틈을 줄입니다.
+                updateUsageAlarm(result) { wakeUp.trySend(Unit) }
+                result?.let { report(it, onResult) }
 
-            val restMs = (result?.nextDelay ?: FAILURE_RETRY_DELAY).toMillis()
-            withTimeoutOrNull(restMs) { wakeUp.receive() }
+                val restMs = (result?.nextDelay ?: FAILURE_RETRY_DELAY).toMillis()
+                withTimeoutOrNull(restMs) { wakeUp.receive() }
+            }
+        } finally {
+            // 감시가 멈추면 깨울 루프가 없으므로 시스템에 걸어 둔 알람도 풉니다.
+            usageAlarm.disarm()
         }
+    }
+
+    /**
+     * 쉬는 동안 남은 한도를 다 쓰면 바로 깨어나도록 사용량 알람을 다시 겁니다. 시스템은 등록한 뒤부터 쓴 양을 세므로
+     * 매 주기 새 잔량으로 다시 걸어야 기준이 맞습니다. 걸 이유가 없거나 이번 주기가 실패했으면 풉니다.
+     */
+    private fun updateUsageAlarm(result: TickResult?, onReached: () -> Unit) {
+        val thresholdBytes = result?.usageAlarmBytes
+        if (thresholdBytes == null) usageAlarm.disarm() else usageAlarm.arm(thresholdBytes, onReached)
     }
 
     private suspend fun runTick(isCellular: Boolean): TickResult? = try {

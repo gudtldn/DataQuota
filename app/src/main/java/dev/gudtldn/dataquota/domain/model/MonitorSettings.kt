@@ -13,4 +13,6 @@ data class MonitorSettings(
     val manualOffsetBytes: Long,
     /** 임시 해제가 끝나는 시각(epoch millis)입니다. 0이면 임시 해제 중이 아닙니다. */
     val graceUnblockUntilMs: Long,
+    /** 주기 마지막 날에 남겨 둘 예비분입니다([CycleState.lastDayReserveBytes]). */
+    val lastDayReserveBytes: Long = 0,
 )

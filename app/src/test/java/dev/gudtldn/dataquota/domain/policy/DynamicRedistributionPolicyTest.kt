@@ -42,6 +42,49 @@ class DynamicRedistributionPolicyTest {
     }
 
     @Test
+    fun keepsReserveBackOnLastDay() {
+        val cycle = CycleState(
+            cycleStart = LocalDate.of(2027, 1, 1),
+            cycleEnd = LocalDate.of(2027, 2, 1),
+            monthlyQuotaBytes = 3_100_000_000L,
+            cumulativeUsedBytes = 2_800_000_000L,
+            dailyRecords = listOf(record(LocalDate.of(2027, 1, 30), 2_800_000_000L)),
+            lastDayReserveBytes = 100_000_000L,
+        )
+
+        // 마지막 날(1/31)에는 남은 3억에서 예비분 1억을 남기고 2억만 오늘 몫으로 줍니다.
+        assertEquals(200_000_000L, policy.computeDailyAllowance(cycle, LocalDate.of(2027, 1, 31)))
+    }
+
+    @Test
+    fun ignoresReserveBeforeLastDay() {
+        val cycle = CycleState(
+            cycleStart = LocalDate.of(2027, 1, 1),
+            cycleEnd = LocalDate.of(2027, 2, 1),
+            monthlyQuotaBytes = 3_100_000_000L,
+            cumulativeUsedBytes = 0,
+            lastDayReserveBytes = 100_000_000L,
+        )
+
+        // 1/30은 남은 날이 이틀이라 예비분 없이 그대로 나눕니다.
+        assertEquals(1_550_000_000L, policy.computeDailyAllowance(cycle, LocalDate.of(2027, 1, 30)))
+    }
+
+    @Test
+    fun lastDayAllowanceIsZeroWhenReserveExceedsRemaining() {
+        val cycle = CycleState(
+            cycleStart = LocalDate.of(2027, 1, 1),
+            cycleEnd = LocalDate.of(2027, 2, 1),
+            monthlyQuotaBytes = 3_100_000_000L,
+            cumulativeUsedBytes = 3_050_000_000L,
+            dailyRecords = listOf(record(LocalDate.of(2027, 1, 30), 3_050_000_000L)),
+            lastDayReserveBytes = 100_000_000L,
+        )
+
+        assertEquals(0L, policy.computeDailyAllowance(cycle, LocalDate.of(2027, 1, 31)))
+    }
+
+    @Test
     fun dividesRemainingQuotaByRemainingDays() {
         val cycle = CycleState(
             cycleStart = LocalDate.of(2027, 1, 1),

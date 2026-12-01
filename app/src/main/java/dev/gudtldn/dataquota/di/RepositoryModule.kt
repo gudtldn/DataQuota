@@ -8,9 +8,11 @@ import dev.gudtldn.dataquota.data.repository.BlockEventRepositoryImpl
 import dev.gudtldn.dataquota.data.repository.LedgerRepositoryImpl
 import dev.gudtldn.dataquota.data.repository.UsageRepositoryImpl
 import dev.gudtldn.dataquota.data.system.NetworkStatsDataSource
+import dev.gudtldn.dataquota.data.system.NetworkStatsUsageAlarm
 import dev.gudtldn.dataquota.domain.repository.BlockEventRepository
 import dev.gudtldn.dataquota.domain.repository.CellularUsageSource
 import dev.gudtldn.dataquota.domain.repository.LedgerRepository
+import dev.gudtldn.dataquota.domain.repository.UsageAlarm
 import dev.gudtldn.dataquota.domain.repository.UsageRepository
 
 @Module
@@ -28,4 +30,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindCellularUsageSource(impl: NetworkStatsDataSource): CellularUsageSource
+
+    @Binds
+    abstract fun bindUsageAlarm(impl: NetworkStatsUsageAlarm): UsageAlarm
 }

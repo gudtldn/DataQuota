@@ -40,6 +40,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val GRACE_UNBLOCK_UNTIL_MS = longPreferencesKey("grace_unblock_until_ms")
         val ACTIVE_ENGINE_ID = stringPreferencesKey("active_engine_id")
         val LAST_WARNED_EPOCH_DAY = longPreferencesKey("last_warned_epoch_day")
+        val LAST_DAY_RESERVE_BYTES = longPreferencesKey("last_day_reserve_bytes")
     }
 
     val monthlyQuotaBytes: Flow<Long> =
@@ -75,6 +76,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             whitelistedPackages = prefs[Keys.WHITELISTED_PACKAGES] ?: emptySet(),
             warnThresholdPercent = prefs[Keys.WARN_THRESHOLD_PERCENT] ?: 80,
             manualOffsetBytes = prefs[Keys.MANUAL_OFFSET_BYTES] ?: 0L,
+            lastDayReserveBytes = prefs[Keys.LAST_DAY_RESERVE_BYTES] ?: DEFAULT_LAST_DAY_RESERVE_BYTES,
         )
     }
 
@@ -86,22 +88,26 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             blockingEnabled = prefs[Keys.BLOCKING_ENABLED] ?: true,
             manualOffsetBytes = prefs[Keys.MANUAL_OFFSET_BYTES] ?: 0L,
             graceUnblockUntilMs = prefs[Keys.GRACE_UNBLOCK_UNTIL_MS] ?: 0L,
+            lastDayReserveBytes = prefs[Keys.LAST_DAY_RESERVE_BYTES] ?: DEFAULT_LAST_DAY_RESERVE_BYTES,
         )
     }.distinctUntilChanged()
 
-    /** 설정 화면의 "저장"에서 네 값을 한 번에 씁니다. 한 번의 쓰기라서 감시 루프가 한 번만 깨어납니다. */
+    /** 설정 화면의 "저장"에서 입력 칸의 값을 한 번에 씁니다. 한 번의 쓰기라서 감시 루프가 한 번만 깨어납니다. */
     suspend fun saveBasicSettings(
         monthlyQuotaBytes: Long,
         cycleStartDay: Int,
         manualOffsetBytes: Long,
         warnThresholdPercent: Int,
+        lastDayReserveBytes: Long,
     ) {
         require(cycleStartDay in 1..28) { "cycleStartDay must be 1..28, got $cycleStartDay" }
+        require(lastDayReserveBytes >= 0) { "lastDayReserveBytes must be >= 0, got $lastDayReserveBytes" }
         context.dataStore.edit {
             it[Keys.MONTHLY_QUOTA_BYTES] = monthlyQuotaBytes
             it[Keys.CYCLE_START_DAY] = cycleStartDay
             it[Keys.MANUAL_OFFSET_BYTES] = manualOffsetBytes
             it[Keys.WARN_THRESHOLD_PERCENT] = warnThresholdPercent
+            it[Keys.LAST_DAY_RESERVE_BYTES] = lastDayReserveBytes
         }
     }
 
@@ -131,5 +137,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     companion object {
         const val DEFAULT_MONTHLY_QUOTA_BYTES = 2_400_000_000L // 2.4GB, 계획서의 예시값입니다.
+
+        /** 100MB입니다. 30초 확인 간격과 측정 지연 사이에 셀 수 있는 양을 넉넉히 잡았습니다. */
+        const val DEFAULT_LAST_DAY_RESERVE_BYTES = 100_000_000L
     }
 }

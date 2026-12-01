@@ -20,6 +20,11 @@ data class CycleState(
      * 일별 사용량에는 영향을 주지 않습니다.
      */
     val manualOffsetBytes: Long = 0,
+    /**
+     * 주기 마지막 날에 쓰지 않고 남겨 둘 양입니다. 마지막 날의 초과는 다음 날이 메워 주지 못하므로,
+     * 측정 지연과 확인 간격 사이에 새는 양을 이만큼 미리 남겨 둡니다. 0이면 남은 양을 끝까지 씁니다.
+     */
+    val lastDayReserveBytes: Long = 0,
 )
 
 /** 하루치 확정 기록입니다. Room의 DailyUsageEntity와 1:1로 대응하지만 domain은 Room을 모릅니다. */

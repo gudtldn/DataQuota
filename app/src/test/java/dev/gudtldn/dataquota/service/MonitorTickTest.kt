@@ -279,4 +279,55 @@ class MonitorTickTest {
         assertEquals(MonitorProblem.ENGINE_FAILURE, result.problem)
         assertEquals(PollingPolicy.URGENT, result.nextDelay) // 일시적인 실패일 수 있어 곧바로 다시 시도합니다.
     }
+
+    @Test
+    fun armsUsageAlarmAtRemainingAllowanceOnCellular() {
+        source.cumulativeBytes = 30_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertEquals(70_000_000L, result.usageAlarmBytes) // 남은 7천만을 더 쓰면 바로 깨어나도록 겁니다.
+    }
+
+    @Test
+    fun keepsUsageAlarmArmedWhenAllowanceIsExactlyUsedUp() {
+        source.cumulativeBytes = 100_000_000L // 한도와 같아서 아직 차단하지 않습니다.
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertFalse(result.status!!.isBlocked)
+        assertEquals(1L, result.usageAlarmBytes) // 한 바이트라도 더 쓰면 깨어나야 합니다.
+    }
+
+    @Test
+    fun noUsageAlarmWhenThereIsNothingToCatch() {
+        source.cumulativeBytes = 30_000_000L
+        val now = at("2027-01-01T10:00:00Z")
+
+        assertNull(tick(now, isCellular = false).usageAlarmBytes)
+        assertNull(tick(now, settings = settings.copy(blockingEnabled = false)).usageAlarmBytes)
+        assertNull(tick(now, settings = settings.copy(graceUnblockUntilMs = now.plusSeconds(60).toEpochMilli())).usageAlarmBytes)
+    }
+
+    @Test
+    fun noUsageAlarmWhileBlocked() {
+        source.cumulativeBytes = 150_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"))
+
+        assertTrue(result.status!!.isBlocked)
+        assertNull(result.usageAlarmBytes)
+    }
+
+    @Test
+    fun keepsReserveAndPollsUrgentlyOnLastDay() {
+        // 1/31 첫 측정에서 이전 누적 28억은 어제 확정분이 되고, 남은 3억 중 예비분 1억을 뺀 2억이 오늘 몫입니다.
+        source.cumulativeBytes = 2_800_000_000L
+        val reserveSettings = settings.copy(lastDayReserveBytes = 100_000_000L)
+
+        val result = tick(at("2027-01-31T09:00:00Z"), settings = reserveSettings)
+
+        assertEquals(200_000_000L, result.status!!.allowanceBytes)
+        assertEquals(PollingPolicy.URGENT, result.nextDelay) // 잔량이 넉넉해도 마지막 날은 30초마다 확인합니다.
+    }
 }

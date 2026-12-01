@@ -60,7 +60,9 @@ class BorrowFromFutureUseCase @Inject constructor(
             val quotaAfterToday = remainingQuota - capAfterBorrow
             if (quotaAfterToday < 0) return false // 남은 총량보다 많이 빌릴 수 없습니다.
 
-            return quotaAfterToday / remainingDaysAfterToday >= minGuaranteedBytesPerDay
+            // 마지막 날 예비분은 끝까지 쓰지 않는 양이므로, 남은 날에 실제로 나눠 줄 수 있는 양에서 뺍니다.
+            val usableAfterToday = quotaAfterToday - cycle.lastDayReserveBytes
+            return usableAfterToday / remainingDaysAfterToday >= minGuaranteedBytesPerDay
         }
 
         /** 최소 보장량의 기본값입니다. 차용분을 뺀 오늘 기본 몫의 절반입니다. */

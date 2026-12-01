@@ -1,6 +1,7 @@
 package dev.gudtldn.dataquota.domain.usecase
 
 import dev.gudtldn.dataquota.domain.model.CycleState
+import dev.gudtldn.dataquota.domain.model.DailyRecord
 import dev.gudtldn.dataquota.domain.model.LedgerEntry
 import dev.gudtldn.dataquota.domain.model.LedgerType
 import dev.gudtldn.dataquota.domain.policy.DynamicRedistributionPolicy
@@ -61,6 +62,23 @@ class BorrowFromFutureUseCaseTest {
             minGuaranteedBytesPerDay = 0L, policy = policy,
         )
         assertFalse(denied)
+    }
+
+    @Test
+    fun countsLastDayReserveAsUnusableWhenCheckingMinimum() {
+        // 1/30(마지막 날 직전) 시작 시 남은 총량은 4억입니다. 1억을 빌리면 한도 3억, 남는 1억에서 예비분 1억을 빼면
+        // 마지막 날 몫이 0이 되므로 최소 보장량 1억을 지키지 못합니다.
+        val cycle = cycleOf(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 2, 1), 3_100_000_000L).copy(
+            dailyRecords = listOf(DailyRecord(LocalDate.of(2027, 1, 29), 2_700_000_000L, 0)),
+            lastDayReserveBytes = 100_000_000L,
+        )
+
+        val allowed = BorrowFromFutureUseCase.canBorrow(
+            cycle, today = LocalDate.of(2027, 1, 30), bytes = 100_000_000L,
+            minGuaranteedBytesPerDay = 100_000_000L, policy = policy,
+        )
+
+        assertFalse(allowed)
     }
 
     @Test

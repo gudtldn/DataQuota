@@ -28,8 +28,12 @@ class DynamicRedistributionPolicy @Inject constructor() : QuotaPolicy {
         val remainingQuota = remainingQuotaAtStartOf(cycle, date)
         if (remainingQuota <= 0) return 0
 
-        // 정수 나눗셈(버림)입니다. 마지막 날(remainingDays == 1)에는 남은 할당 전부가 오늘 몫이 됩니다.
-        val baseAllowance = remainingQuota / remainingDays
+        // 정수 나눗셈(버림)입니다. 마지막 날(remainingDays == 1)에는 예비분을 뺀 남은 할당 전부가 오늘 몫이 됩니다.
+        val baseAllowance = if (remainingDays == 1) {
+            (remainingQuota - cycle.lastDayReserveBytes).coerceAtLeast(0)
+        } else {
+            remainingQuota / remainingDays
+        }
 
         val borrowedToday = cycle.ledger
             .filter { it.date == date && it.type == LedgerType.BORROWED }

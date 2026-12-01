@@ -50,6 +50,11 @@ data class TickResult(
     val problem: MonitorProblem?,
     /** 다음 주기까지 쉬는 시간입니다. */
     val nextDelay: Duration,
+    /**
+     * 지금부터 이만큼 더 쓰면 쉬는 중이라도 바로 깨워 달라고 시스템에 걸어 둘 사용량입니다.
+     * 한도 안에서 셀룰러로 쓰는 중이라 차단할 일이 생길 수 있을 때만 값이 있고, 아니면 null(걸어 둔 것을 풉니다)입니다.
+     */
+    val usageAlarmBytes: Long? = null,
 )
 
 /**
@@ -91,6 +96,7 @@ class MonitorTick @Inject constructor(
             .copy(
                 ledger = ledgerRepository.observeLedger(cycleStart, cycleEnd).first(),
                 manualOffsetBytes = settings.manualOffsetBytes,
+                lastDayReserveBytes = settings.lastDayReserveBytes,
             )
         val newlyConfirmed = confirmPastDays(cycle, today, input.zone)
         if (newlyConfirmed.isNotEmpty()) {
@@ -103,18 +109,26 @@ class MonitorTick @Inject constructor(
 
         val (isBlockedNow, problem) = applyDecision(decision, input.now)
 
+        val canBlock = decision.reason != BlockReason.BLOCKING_DISABLED && problem != MonitorProblem.VPN_CONSENT_REQUIRED
         val interval = PollingPolicy.nextInterval(
             remainingBytes = status.remainingBytes,
             allowanceBytes = status.allowanceBytes,
             isBlocked = isBlockedNow,
             isCellular = input.isCellular,
-            canBlock = decision.reason != BlockReason.BLOCKING_DISABLED && problem != MonitorProblem.VPN_CONSENT_REQUIRED,
+            canBlock = canBlock,
+            isLastDay = CycleCalculator.remainingDaysInclusive(cycleEnd, today) == 1,
         )
+        val isGraceActive = graceUntil != null && graceUntil.isAfter(input.now)
         return TickResult(
             status = status.copy(isBlocked = isBlockedNow),
             decision = decision,
             problem = problem,
             nextDelay = capDelay(interval, input.now, input.zone, settings.graceUnblockUntilMs),
+            // 한도에 딱 닿은 순간(잔량 0)에도 걸어 둬야 한 바이트만 더 써도 바로 깨어납니다.
+            // 시스템이 기준값을 약 2MB 이상으로 올리므로 1바이트 하한은 0을 피하는 용도입니다.
+            usageAlarmBytes = status.remainingBytes.coerceAtLeast(1).takeIf {
+                decision.reason == BlockReason.WITHIN_ALLOWANCE && !isBlockedNow && canBlock && !isGraceActive
+            },
         )
     }
 

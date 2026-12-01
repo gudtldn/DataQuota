@@ -12,4 +12,6 @@ data class UserSettings(
     val warnThresholdPercent: Int,
     /** 통신사 집계와 맞추기 위한 사용량 보정값입니다. 부호가 있습니다. */
     val manualOffsetBytes: Long,
+    /** 주기 마지막 날에 남겨 둘 예비분입니다([CycleState.lastDayReserveBytes]). */
+    val lastDayReserveBytes: Long = 0,
 )

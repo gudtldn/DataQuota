@@ -80,6 +80,10 @@ class SettingsViewModel @Inject constructor(
         it.copy(form = it.form.copy(manualOffsetMb = text), errors = it.errors.copy(manualOffsetMb = null))
     }
 
+    fun onLastDayReserveChange(text: String) = _uiState.update {
+        it.copy(form = it.form.copy(lastDayReserveMb = text), errors = it.errors.copy(lastDayReserveMb = null))
+    }
+
     fun onWarnThresholdChange(percent: Int) = _uiState.update {
         it.copy(form = it.form.copy(warnThresholdPercent = percent))
     }
@@ -97,6 +101,7 @@ class SettingsViewModel @Inject constructor(
                         cycleStartDay = parsed.cycleStartDay,
                         manualOffsetBytes = parsed.manualOffsetBytes,
                         warnThresholdPercent = parsed.warnThresholdPercent,
+                        lastDayReserveBytes = parsed.lastDayReserveBytes,
                     )
                     _uiState.update { it.copy(errors = SettingsErrors()) }
                     _messages.emit("설정을 저장했습니다")

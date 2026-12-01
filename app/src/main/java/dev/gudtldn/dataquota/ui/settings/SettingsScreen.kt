@@ -85,6 +85,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, modifier: M
             onQuotaChange = viewModel::onQuotaChange,
             onCycleStartDayChange = viewModel::onCycleStartDayChange,
             onManualOffsetChange = viewModel::onManualOffsetChange,
+            onLastDayReserveChange = viewModel::onLastDayReserveChange,
             onWarnThresholdChange = viewModel::onWarnThresholdChange,
             onBlockingEnabledChange = viewModel::setBlockingEnabled,
             onOpenAppPicker = { showAppPicker = true },
@@ -125,6 +126,7 @@ fun SettingsContent(
     onQuotaChange: (String) -> Unit,
     onCycleStartDayChange: (String) -> Unit,
     onManualOffsetChange: (String) -> Unit,
+    onLastDayReserveChange: (String) -> Unit,
     onWarnThresholdChange: (Int) -> Unit,
     onBlockingEnabledChange: (Boolean) -> Unit,
     onOpenAppPicker: () -> Unit,
@@ -175,6 +177,20 @@ fun SettingsContent(
                 },
                 // 숫자 키패드에는 '-'가 없는 기기가 있어서 일반 문자 키패드를 씁니다.
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = state.form.lastDayReserveMb,
+                onValueChange = onLastDayReserveChange,
+                label = { Text("마지막 날 예비분") },
+                suffix = { Text("MB") },
+                isError = state.errors.lastDayReserveMb != null,
+                supportingText = {
+                    Text(state.errors.lastDayReserveMb ?: "주기 마지막 날에는 이만큼을 남기고 차단해서 월 총량을 넘지 않게 합니다. 비워 두면 0입니다.")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth(),
@@ -261,6 +277,7 @@ private fun SettingsPreviewFrame(state: SettingsUiState) {
                 onQuotaChange = {},
                 onCycleStartDayChange = {},
                 onManualOffsetChange = {},
+                onLastDayReserveChange = {},
                 onWarnThresholdChange = {},
                 onBlockingEnabledChange = {},
                 onOpenAppPicker = {},
@@ -271,7 +288,7 @@ private fun SettingsPreviewFrame(state: SettingsUiState) {
 
 private val PreviewSettingsState = SettingsUiState(
     loaded = true,
-    form = SettingsForm(quotaGb = "2.4", cycleStartDay = "1", manualOffsetMb = "0", warnThresholdPercent = 80),
+    form = SettingsForm(quotaGb = "2.4", cycleStartDay = "1", manualOffsetMb = "0", warnThresholdPercent = 80, lastDayReserveMb = "100"),
     blockingEnabled = true,
     whitelistedPackages = setOf("com.kakao.talk", "com.android.mms"),
 )
