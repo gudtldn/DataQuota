@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,6 +7,20 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.room)
 }
+
+/**
+ * 릴리즈 서명 정보입니다. 저장소 루트의 `keystore.properties`(git에 올리지 않음)가 있을 때만 읽습니다.
+ * 없으면 release APK는 서명 없이 만들어지고, debug 빌드는 언제나 디버그 키로 서명됩니다.
+ * 같은 앱을 덮어쓰기로 업데이트하려면 릴리즈마다 같은 키를 써야 하므로, 키 파일과 이 설정은 따로 백업해 둡니다.
+ *
+ * storeFile=키스토어 경로(저장소 루트 기준 또는 절대 경로)
+ * storePassword=...
+ * keyAlias=...
+ * keyPassword=...
+ */
+val releaseSigning: Properties? = rootProject.file("keystore.properties")
+    .takeIf { it.isFile }
+    ?.let { file -> Properties().apply { file.inputStream().use { load(it) } } }
 
 android {
     namespace = "dev.gudtldn.dataquota"
@@ -17,15 +33,29 @@ android {
         minSdk = 30
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0-beta.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigning.getProperty("storeFile"))
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
             optimization {
                 enable = false
+            }
+            if (releaseSigning != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }

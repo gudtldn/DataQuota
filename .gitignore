@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+# 릴리즈 서명 키와 비밀번호는 저장소에 올리지 않습니다.
+/keystore.properties
+*.jks
+*.keystore
