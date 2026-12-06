@@ -1,5 +1,6 @@
 package dev.gudtldn.dataquota.domain.usecase
 
+import dev.gudtldn.dataquota.domain.model.CarrierBasis
 import dev.gudtldn.dataquota.domain.model.CycleCalculator
 import dev.gudtldn.dataquota.domain.model.CycleState
 import dev.gudtldn.dataquota.domain.model.TodayStatus
@@ -22,21 +23,22 @@ class GetTodayStatusUseCase @Inject constructor(
     private val ledgerRepository: LedgerRepository,
 ) {
     /**
-     * 사용량, 원장, 수동 보정을 합친 주기 상태를 실시간으로 내보냅니다.
+     * 사용량과 원장을 합친 주기 상태를 통신사 기준으로 바꿔 실시간으로 내보냅니다.
      * 오늘 상태뿐 아니라 차용 가능 여부처럼 주기 전체가 필요한 계산에서도 같은 값을 쓰도록 따로 꺼냈습니다.
      */
     fun observeCycle(
         cycleStart: LocalDate,
         cycleEnd: LocalDate,
         monthlyQuotaBytes: Long,
-        manualOffsetBytes: Long = 0,
+        carrierRatioPermille: Int = CarrierBasis.DEFAULT_PERMILLE,
         lastDayReserveBytes: Long = 0,
     ): Flow<CycleState> {
         return combine(
             usageRepository.observeCycleState(cycleStart, cycleEnd, monthlyQuotaBytes),
             ledgerRepository.observeLedger(cycleStart, cycleEnd),
         ) { cycle, ledger ->
-            cycle.copy(ledger = ledger, manualOffsetBytes = manualOffsetBytes, lastDayReserveBytes = lastDayReserveBytes)
+            CarrierBasis.scale(cycle, carrierRatioPermille)
+                .copy(ledger = ledger, lastDayReserveBytes = lastDayReserveBytes)
         }
     }
 
@@ -62,8 +64,7 @@ class GetTodayStatusUseCase @Inject constructor(
             val elapsedDaysInclusive = (totalDays - remainingDays + 1).coerceIn(1, totalDays)
             val cycleProgressPercent = elapsedDaysInclusive.toFloat() / totalDays.toFloat()
 
-            val usedSoFar = cycle.cumulativeUsedBytes + cycle.manualOffsetBytes
-            val averagePerDay = usedSoFar.toDouble() / elapsedDaysInclusive
+            val averagePerDay = cycle.cumulativeUsedBytes.toDouble() / elapsedDaysInclusive
             val projectedCycleEndUsageBytes = (averagePerDay * totalDays).toLong()
 
             return TodayStatus(

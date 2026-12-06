@@ -44,7 +44,6 @@ class MonitorTickTest {
         monthlyQuotaBytes = 3_100_000_000L,
         cycleStartDay = 1,
         blockingEnabled = true,
-        manualOffsetBytes = 0,
         graceUnblockUntilMs = 0,
     )
 
@@ -329,5 +328,41 @@ class MonitorTickTest {
 
         assertEquals(200_000_000L, result.status!!.allowanceBytes)
         assertEquals(PollingPolicy.URGENT, result.nextDelay) // 잔량이 넉넉해도 마지막 날은 30초마다 확인합니다.
+    }
+
+    @Test
+    fun judgesUsageOnCarrierBasis() {
+        // 통신사가 폰의 절반만 센다면 폰 기준 1.5억은 통신사 기준 7천5백만이라 한도 1억 안입니다.
+        source.cumulativeBytes = 150_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"), settings = settings.copy(carrierRatioPermille = 500))
+
+        assertTrue(engine.setBlockedCalls.isEmpty())
+        assertEquals(75_000_000L, result.status!!.usedBytes)
+        assertEquals(25_000_000L, result.status!!.remainingBytes)
+    }
+
+    @Test
+    fun armsUsageAlarmInPhoneBytes() {
+        // 통신사 기준 잔량 2천5백만은 폰 기준으로 5천만이므로, 시스템 알람은 폰 기준 값으로 겁니다.
+        source.cumulativeBytes = 150_000_000L
+
+        val result = tick(at("2027-01-01T10:00:00Z"), settings = settings.copy(carrierRatioPermille = 500))
+
+        assertEquals(50_000_000L, result.usageAlarmBytes)
+    }
+
+    @Test
+    fun storesConfirmedDaysInPhoneBytes() {
+        val ratioSettings = settings.copy(carrierRatioPermille = 500)
+        source.cumulativeBytes = 60_000_000L
+        tick(at("2027-01-01T23:00:00Z"), settings = ratioSettings)
+
+        source.cumulativeBytes = 80_000_000L
+        val result = tick(at("2027-01-02T01:00:00Z"), settings = ratioSettings)
+
+        // 저장 기록은 폰이 잰 원래 값이어야 나중에 비율을 바꿔도 과거가 꼬이지 않습니다.
+        assertEquals(60_000_000L, usage.records.getValue(LocalDate.of(2027, 1, 1)).usedBytes)
+        assertEquals(10_000_000L, result.status!!.usedBytes) // 오늘 폰 기준 2천만 → 통신사 기준 1천만
     }
 }

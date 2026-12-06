@@ -1,5 +1,6 @@
 package dev.gudtldn.dataquota.domain.usecase
 
+import dev.gudtldn.dataquota.domain.model.CarrierBasis
 import dev.gudtldn.dataquota.domain.model.CycleState
 import dev.gudtldn.dataquota.domain.model.DailyRecord
 import dev.gudtldn.dataquota.domain.policy.QuotaPolicy
@@ -22,7 +23,12 @@ class ConfirmPastDaysUseCase @Inject constructor(
     private val policy: QuotaPolicy,
 ) {
     /** 새로 확정한 기록을 저장하고 그 목록을 돌려줍니다. */
-    suspend operator fun invoke(cycle: CycleState, today: LocalDate, zone: ZoneId): List<DailyRecord> {
+    suspend operator fun invoke(
+        cycle: CycleState,
+        today: LocalDate,
+        zone: ZoneId,
+        carrierPermille: Int = CarrierBasis.DEFAULT_PERMILLE,
+    ): List<DailyRecord> {
         val confirmedDates = cycle.dailyRecords.map { it.date }.toSet()
         val cycleStartMs = cycle.cycleStart.atStartOfDay(zone).toInstant().toEpochMilli()
 
@@ -36,7 +42,7 @@ class ConfirmPastDaysUseCase @Inject constructor(
             date = date.plusDays(1)
         }
 
-        val records = computeRecordsToConfirm(cycle, today, cumulativeAtEndOfDay, policy)
+        val records = computeRecordsToConfirm(cycle, today, cumulativeAtEndOfDay, policy, carrierPermille)
         records.forEach { usageRepository.confirmDailyRecord(it) }
         return records
     }
@@ -47,12 +53,16 @@ class ConfirmPastDaysUseCase @Inject constructor(
          *
          * [cumulativeAtEndOfDay]는 날짜별로 "그날이 끝나기 전에 기록된 마지막 누적량"이며, 스냅샷이 없으면 null입니다.
          * null이면 그날은 사용하지 않은 것으로 봅니다. 누적량이 이전 확정분보다 작아 보이면(카운터 초기화 등) 0으로 맞춥니다.
+         *
+         * [cycle]과 누적량은 폰 기준 원래 값이고 사용량도 그대로 기록합니다. 한도만은 사용자가 그날 본 값과 같도록
+         * [carrierPermille]로 바꾼 통신사 기준 사용량으로 계산합니다.
          */
         fun computeRecordsToConfirm(
             cycle: CycleState,
             today: LocalDate,
             cumulativeAtEndOfDay: Map<LocalDate, Long?>,
             policy: QuotaPolicy,
+            carrierPermille: Int = CarrierBasis.DEFAULT_PERMILLE,
         ): List<DailyRecord> {
             val confirmedDates = cycle.dailyRecords.map { it.date }.toSet()
             val knownRecords = cycle.dailyRecords.toMutableList()
@@ -64,7 +74,8 @@ class ConfirmPastDaysUseCase @Inject constructor(
                     val usedBefore = knownRecords.filter { it.date < date }.sumOf { it.usedBytes }
                     val cumulative = cumulativeAtEndOfDay[date] ?: usedBefore
                     val used = (cumulative - usedBefore).coerceAtLeast(0)
-                    val allowance = policy.computeDailyAllowance(cycle.copy(dailyRecords = knownRecords.toList()), date)
+                    val carrierCycle = CarrierBasis.scale(cycle.copy(dailyRecords = knownRecords.toList()), carrierPermille)
+                    val allowance = policy.computeDailyAllowance(carrierCycle, date)
 
                     val record = DailyRecord(date = date, usedBytes = used, allowanceBytes = allowance)
                     knownRecords.add(record)

@@ -48,7 +48,7 @@ class DynamicRedistributionPolicy @Inject constructor() : QuotaPolicy {
             val confirmedUsedBeforeDate = cycle.dailyRecords
                 .filter { it.date < date }
                 .sumOf { it.usedBytes }
-            return cycle.monthlyQuotaBytes - confirmedUsedBeforeDate - cycle.manualOffsetBytes
+            return cycle.monthlyQuotaBytes - confirmedUsedBeforeDate
         }
     }
 }

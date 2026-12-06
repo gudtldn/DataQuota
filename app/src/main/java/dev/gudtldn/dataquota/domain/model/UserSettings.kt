@@ -10,8 +10,8 @@ data class UserSettings(
     val whitelistedPackages: Set<String>,
     /** 오늘 한도의 몇 퍼센트를 쓰면 경고로 표시할지입니다. */
     val warnThresholdPercent: Int,
-    /** 통신사 집계와 맞추기 위한 사용량 보정값입니다. 부호가 있습니다. */
-    val manualOffsetBytes: Long,
     /** 주기 마지막 날에 남겨 둘 예비분입니다([CycleState.lastDayReserveBytes]). */
     val lastDayReserveBytes: Long = 0,
+    /** 폰이 잰 사용량을 통신사 기준으로 바꾸는 비율(‰)입니다([CarrierBasis]). */
+    val carrierRatioPermille: Int = CarrierBasis.DEFAULT_PERMILLE,
 )

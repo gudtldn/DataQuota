@@ -12,10 +12,32 @@ class SettingsFormParserTest {
     private fun form(
         quotaGb: String = "2.4",
         cycleStartDay: String = "1",
-        manualOffsetMb: String = "",
+        ratioPercent: String = "100",
         warn: Int = 80,
         reserveMb: String = "100",
-    ) = SettingsForm(quotaGb, cycleStartDay, manualOffsetMb, warn, reserveMb)
+    ) = SettingsForm(quotaGb, cycleStartDay, ratioPercent, warn, reserveMb)
+
+    private fun settings(
+        monthlyQuotaBytes: Long = 2_400_000_000L,
+        cycleStartDay: Int = 1,
+        warnThresholdPercent: Int = 80,
+        lastDayReserveBytes: Long = 0,
+        carrierRatioPermille: Int = 1000,
+    ) = UserSettings(
+        monthlyQuotaBytes = monthlyQuotaBytes,
+        cycleStartDay = cycleStartDay,
+        blockingEnabled = true,
+        whitelistedPackages = emptySet(),
+        warnThresholdPercent = warnThresholdPercent,
+        lastDayReserveBytes = lastDayReserveBytes,
+        carrierRatioPermille = carrierRatioPermille,
+    )
+
+    private fun valid(form: SettingsForm): ParsedSettings =
+        (SettingsFormParser.parse(form) as SettingsParseResult.Valid).value
+
+    private fun errors(form: SettingsForm): SettingsErrors =
+        (SettingsFormParser.parse(form) as SettingsParseResult.Invalid).errors
 
     @Test
     fun parsesLastDayReserveInMegabytes() {
@@ -33,27 +55,11 @@ class SettingsFormParserTest {
 
     @Test
     fun fillsLastDayReserveFromStoredSettings() {
-        val settings = UserSettings(
-            monthlyQuotaBytes = 2_400_000_000L,
-            cycleStartDay = 1,
-            blockingEnabled = true,
-            whitelistedPackages = emptySet(),
-            warnThresholdPercent = 80,
-            manualOffsetBytes = 0,
-            lastDayReserveBytes = 150_000_000L,
-        )
-
-        val form = SettingsFormParser.toForm(settings)
+        val form = SettingsFormParser.toForm(settings(lastDayReserveBytes = 150_000_000L))
 
         assertEquals("150", form.lastDayReserveMb)
         assertEquals(150_000_000L, valid(form).lastDayReserveBytes)
     }
-
-    private fun valid(form: SettingsForm): ParsedSettings =
-        (SettingsFormParser.parse(form) as SettingsParseResult.Valid).value
-
-    private fun errors(form: SettingsForm): SettingsErrors =
-        (SettingsFormParser.parse(form) as SettingsParseResult.Invalid).errors
 
     @Test
     fun convertsGigabytesToDecimalBytes() {
@@ -92,22 +98,37 @@ class SettingsFormParserTest {
     }
 
     @Test
-    fun parsesSignedManualOffsetInMegabytes() {
-        assertEquals(30_000_000L, valid(form(manualOffsetMb = "30")).manualOffsetBytes)
-        assertEquals(-12_500_000L, valid(form(manualOffsetMb = "-12.5")).manualOffsetBytes)
+    fun parsesCarrierRatioPercentToPermille() {
+        assertEquals(930, valid(form(ratioPercent = "93")).carrierRatioPermille)
+        assertEquals(935, valid(form(ratioPercent = "93.5")).carrierRatioPermille)
+        assertEquals(1000, valid(form(ratioPercent = "")).carrierRatioPermille) // 비워 두면 폰 기준 그대로입니다.
     }
 
     @Test
-    fun treatsBlankManualOffsetAsZero() {
-        assertEquals(0L, valid(form(manualOffsetMb = "")).manualOffsetBytes)
-        assertEquals(0L, valid(form(manualOffsetMb = "  ")).manualOffsetBytes)
+    fun rejectsCarrierRatioOutOfRangeOrTooPrecise() {
+        assertNotNull(errors(form(ratioPercent = "49.9")).carrierRatioPercent)
+        assertNotNull(errors(form(ratioPercent = "150.1")).carrierRatioPercent)
+        assertNotNull(errors(form(ratioPercent = "93.15")).carrierRatioPercent) // 0.1% 단위까지만 받습니다.
+        assertNotNull(errors(form(ratioPercent = "x")).carrierRatioPercent)
+        assertNotNull(errors(form(ratioPercent = "1E+999999999")).carrierRatioPercent)
+        valid(form(ratioPercent = "50"))
+        valid(form(ratioPercent = "150"))
     }
 
     @Test
-    fun rejectsManualOffsetOutOfRangeOrNotANumber() {
-        assertNotNull(errors(form(manualOffsetMb = "100001")).manualOffsetMb)
-        assertNotNull(errors(form(manualOffsetMb = "-100001")).manualOffsetMb)
-        assertNotNull(errors(form(manualOffsetMb = "x")).manualOffsetMb)
+    fun computesRatioPercentFromPhoneAndCarrierUsage() {
+        assertEquals("93.1", SettingsFormParser.ratioPercentFrom(phoneGb = "20.39", carrierGb = "18.99"))
+        assertEquals("100", SettingsFormParser.ratioPercentFrom(phoneGb = "10", carrierGb = "10"))
+    }
+
+    @Test
+    fun refusesRatioCalculationForUnusableInput() {
+        assertNull(SettingsFormParser.ratioPercentFrom(phoneGb = "", carrierGb = "18.99"))
+        assertNull(SettingsFormParser.ratioPercentFrom(phoneGb = "0", carrierGb = "1"))
+        assertNull(SettingsFormParser.ratioPercentFrom(phoneGb = "10", carrierGb = "x"))
+        assertNull(SettingsFormParser.ratioPercentFrom(phoneGb = "10", carrierGb = "20")) // 200%는 허용 범위 밖입니다.
+        assertNull(SettingsFormParser.ratioPercentFrom(phoneGb = "0.000000001", carrierGb = "4.3")) // 비율이 Int를 넘습니다.
+        assertNull(SettingsFormParser.ratioPercentFrom(phoneGb = "1e30", carrierGb = "1e30"))
     }
 
     @Test
@@ -119,12 +140,12 @@ class SettingsFormParserTest {
 
     @Test
     fun reportsEveryInvalidFieldAtOnce() {
-        val result = errors(form(quotaGb = "x", cycleStartDay = "40", manualOffsetMb = "y"))
+        val result = errors(form(quotaGb = "x", cycleStartDay = "40", ratioPercent = "y"))
 
         assertTrue(result.hasError)
         assertNotNull(result.quotaGb)
         assertNotNull(result.cycleStartDay)
-        assertNotNull(result.manualOffsetMb)
+        assertNotNull(result.carrierRatioPercent)
     }
 
     @Test
@@ -135,56 +156,38 @@ class SettingsFormParserTest {
 
     @Test
     fun fillsFormFromStoredSettingsWithoutTrailingZeros() {
-        val settings = UserSettings(
-            monthlyQuotaBytes = 2_400_000_000L,
-            cycleStartDay = 15,
-            blockingEnabled = true,
-            whitelistedPackages = emptySet(),
-            warnThresholdPercent = 70,
-            manualOffsetBytes = -30_000_000L,
+        val form = SettingsFormParser.toForm(
+            settings(cycleStartDay = 15, warnThresholdPercent = 70, carrierRatioPermille = 930)
         )
-
-        val form = SettingsFormParser.toForm(settings)
 
         assertEquals("2.4", form.quotaGb)
         assertEquals("15", form.cycleStartDay)
-        assertEquals("-30", form.manualOffsetMb)
+        assertEquals("93", form.carrierRatioPercent)
         assertEquals(70, form.warnThresholdPercent)
     }
 
     @Test
-    fun showsWholeGigabytesAndZeroOffsetPlainly() {
-        val settings = UserSettings(
-            monthlyQuotaBytes = 10_000_000_000L,
-            cycleStartDay = 1,
-            blockingEnabled = true,
-            whitelistedPackages = emptySet(),
-            warnThresholdPercent = 80,
-            manualOffsetBytes = 0,
-        )
-
-        val form = SettingsFormParser.toForm(settings)
+    fun showsWholeGigabytesAndDefaultRatioPlainly() {
+        val form = SettingsFormParser.toForm(settings(monthlyQuotaBytes = 10_000_000_000L))
 
         assertEquals("10", form.quotaGb)
-        assertEquals("0", form.manualOffsetMb)
+        assertEquals("100", form.carrierRatioPercent)
     }
 
     @Test
     fun roundTripKeepsValues() {
-        val settings = UserSettings(
+        val stored = settings(
             monthlyQuotaBytes = 1_234_567_890L,
             cycleStartDay = 28,
-            blockingEnabled = false,
-            whitelistedPackages = setOf("a.b"),
             warnThresholdPercent = 55,
-            manualOffsetBytes = 7_000_000L,
+            carrierRatioPermille = 935,
         )
 
-        val parsed = valid(SettingsFormParser.toForm(settings))
+        val parsed = valid(SettingsFormParser.toForm(stored))
 
-        assertEquals(settings.monthlyQuotaBytes, parsed.monthlyQuotaBytes)
-        assertEquals(settings.cycleStartDay, parsed.cycleStartDay)
-        assertEquals(settings.manualOffsetBytes, parsed.manualOffsetBytes)
-        assertEquals(settings.warnThresholdPercent, parsed.warnThresholdPercent)
+        assertEquals(stored.monthlyQuotaBytes, parsed.monthlyQuotaBytes)
+        assertEquals(stored.cycleStartDay, parsed.cycleStartDay)
+        assertEquals(stored.carrierRatioPermille, parsed.carrierRatioPermille)
+        assertEquals(stored.warnThresholdPercent, parsed.warnThresholdPercent)
     }
 }

@@ -204,22 +204,6 @@ class DynamicRedistributionPolicyTest {
     }
 
     @Test
-    fun subtractsManualOffsetFromRemainingQuota() {
-        val today = LocalDate.of(2027, 1, 1)
-        val cycle = CycleState(
-            cycleStart = today,
-            cycleEnd = LocalDate.of(2027, 1, 31), // 30일
-            monthlyQuotaBytes = 2_400_000_000L,
-            cumulativeUsedBytes = 0,
-            manualOffsetBytes = 300_000_000L,
-        )
-        // 통신사 집계가 시스템보다 3억 크다고 보정하면 (24억 - 3억) / 30 = 7천만입니다.
-        assertEquals(70_000_000L, policy.computeDailyAllowance(cycle, today))
-        // 반대로 음수 보정은 남은 총량을 늘립니다.
-        assertEquals(90_000_000L, policy.computeDailyAllowance(cycle.copy(manualOffsetBytes = -300_000_000L), today))
-    }
-
-    @Test
     fun todayUsageDoesNotChangeTodayAllowanceOnLastDay() {
         val cycle = CycleState(
             cycleStart = LocalDate.of(2027, 2, 1),

@@ -76,8 +76,8 @@ class SettingsViewModel @Inject constructor(
         it.copy(form = it.form.copy(cycleStartDay = text), errors = it.errors.copy(cycleStartDay = null))
     }
 
-    fun onManualOffsetChange(text: String) = _uiState.update {
-        it.copy(form = it.form.copy(manualOffsetMb = text), errors = it.errors.copy(manualOffsetMb = null))
+    fun onCarrierRatioChange(text: String) = _uiState.update {
+        it.copy(form = it.form.copy(carrierRatioPercent = text), errors = it.errors.copy(carrierRatioPercent = null))
     }
 
     fun onLastDayReserveChange(text: String) = _uiState.update {
@@ -99,9 +99,9 @@ class SettingsViewModel @Inject constructor(
                     settingsRepository.saveBasicSettings(
                         monthlyQuotaBytes = parsed.monthlyQuotaBytes,
                         cycleStartDay = parsed.cycleStartDay,
-                        manualOffsetBytes = parsed.manualOffsetBytes,
                         warnThresholdPercent = parsed.warnThresholdPercent,
                         lastDayReserveBytes = parsed.lastDayReserveBytes,
+                        carrierRatioPermille = parsed.carrierRatioPermille,
                     )
                     _uiState.update { it.copy(errors = SettingsErrors()) }
                     _messages.emit("설정을 저장했습니다")

@@ -3,6 +3,7 @@ package dev.gudtldn.dataquota.service
 import dev.gudtldn.dataquota.blocking.BlockingEngine
 import dev.gudtldn.dataquota.domain.model.BlockDecision
 import dev.gudtldn.dataquota.domain.model.BlockReason
+import dev.gudtldn.dataquota.domain.model.CarrierBasis
 import dev.gudtldn.dataquota.domain.model.CycleCalculator
 import dev.gudtldn.dataquota.domain.model.DailyRecord
 import dev.gudtldn.dataquota.domain.model.MonitorSettings
@@ -92,16 +93,18 @@ class MonitorTick @Inject constructor(
             .first().dailyRecords
         recordMeasurement(cumulative, cycleStartMs, nowMs, today, cycleStart, confirmedRecords)
 
-        var cycle = usageRepository.observeCycleState(cycleStart, cycleEnd, settings.monthlyQuotaBytes).first()
+        // 저장소의 사용량은 폰 기준이라, 지난 날 확정까지는 그대로 두고 판정 직전에 통신사 기준으로 바꿉니다.
+        val ratio = settings.carrierRatioPermille
+        val phoneCycle = usageRepository.observeCycleState(cycleStart, cycleEnd, settings.monthlyQuotaBytes).first()
             .copy(
                 ledger = ledgerRepository.observeLedger(cycleStart, cycleEnd).first(),
-                manualOffsetBytes = settings.manualOffsetBytes,
                 lastDayReserveBytes = settings.lastDayReserveBytes,
             )
-        val newlyConfirmed = confirmPastDays(cycle, today, input.zone)
-        if (newlyConfirmed.isNotEmpty()) {
-            cycle = cycle.copy(dailyRecords = cycle.dailyRecords + newlyConfirmed)
-        }
+        val newlyConfirmed = confirmPastDays(phoneCycle, today, input.zone, ratio)
+        val cycle = CarrierBasis.scale(
+            phoneCycle.copy(dailyRecords = phoneCycle.dailyRecords + newlyConfirmed),
+            ratio,
+        )
 
         val status = GetTodayStatusUseCase.computeStatus(cycle, policy, today, isBlocked = false)
         val graceUntil = settings.graceUnblockUntilMs.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it) }
@@ -126,7 +129,8 @@ class MonitorTick @Inject constructor(
             nextDelay = capDelay(interval, input.now, input.zone, settings.graceUnblockUntilMs),
             // 한도에 딱 닿은 순간(잔량 0)에도 걸어 둬야 한 바이트만 더 써도 바로 깨어납니다.
             // 시스템이 기준값을 약 2MB 이상으로 올리므로 1바이트 하한은 0을 피하는 용도입니다.
-            usageAlarmBytes = status.remainingBytes.coerceAtLeast(1).takeIf {
+            // 시스템은 폰 기준으로 세므로 통신사 기준 잔량을 폰 기준으로 되돌려서 겁니다.
+            usageAlarmBytes = CarrierBasis.toPhone(status.remainingBytes, ratio).coerceAtLeast(1).takeIf {
                 decision.reason == BlockReason.WITHIN_ALLOWANCE && !isBlockedNow && canBlock && !isGraceActive
             },
         )

@@ -59,6 +59,20 @@ class ConfirmPastDaysUseCaseTest {
     }
 
     @Test
+    fun keepsUsageInPhoneBytesButComputesAllowanceOnCarrierBasis() {
+        val records = ConfirmPastDaysUseCase.computeRecordsToConfirm(
+            cycle,
+            today = LocalDate.of(2027, 1, 3),
+            cumulativeAtEndOfDay = mapOf(LocalDate.of(2027, 1, 1) to 600_000_000L),
+            policy = policy,
+            carrierPermille = 500,
+        )
+
+        assertEquals(600_000_000L, records[0].usedBytes) // 저장은 폰 기준 원래 값입니다.
+        assertEquals(93_103_448L, records[1].allowanceBytes) // (30억 - 통신사 기준 3억) / 29일
+    }
+
+    @Test
     fun treatsDayWithoutSnapshotAsUnused() {
         val records = compute(
             cycle,

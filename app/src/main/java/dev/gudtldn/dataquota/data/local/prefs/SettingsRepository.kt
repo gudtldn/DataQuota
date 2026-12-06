@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.gudtldn.dataquota.domain.model.CarrierBasis
 import dev.gudtldn.dataquota.domain.model.MonitorSettings
 import dev.gudtldn.dataquota.domain.model.UserSettings
 import kotlinx.coroutines.flow.Flow
@@ -36,7 +37,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val BLOCKING_ENABLED = booleanPreferencesKey("blocking_enabled")
         val WHITELISTED_PACKAGES = stringSetPreferencesKey("whitelisted_packages")
         val WARN_THRESHOLD_PERCENT = intPreferencesKey("warn_threshold_percent")
-        val MANUAL_OFFSET_BYTES = longPreferencesKey("manual_offset_bytes")
+        val CARRIER_RATIO_PERMILLE = intPreferencesKey("carrier_ratio_permille")
+        /** 예전 MB 보정값입니다. 비율로 바뀌면서 쓰지 않으므로, 설정을 저장할 때 지웁니다. */
+        val LEGACY_MANUAL_OFFSET_BYTES = longPreferencesKey("manual_offset_bytes")
         val GRACE_UNBLOCK_UNTIL_MS = longPreferencesKey("grace_unblock_until_ms")
         val ACTIVE_ENGINE_ID = stringPreferencesKey("active_engine_id")
         val LAST_WARNED_EPOCH_DAY = longPreferencesKey("last_warned_epoch_day")
@@ -58,9 +61,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     val warnThresholdPercent: Flow<Int> =
         context.dataStore.data.map { it[Keys.WARN_THRESHOLD_PERCENT] ?: 80 }
 
-    val manualOffsetBytes: Flow<Long> =
-        context.dataStore.data.map { it[Keys.MANUAL_OFFSET_BYTES] ?: 0L }
-
     val graceUnblockUntilMs: Flow<Long> =
         context.dataStore.data.map { it[Keys.GRACE_UNBLOCK_UNTIL_MS] ?: 0L }
 
@@ -75,8 +75,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             blockingEnabled = prefs[Keys.BLOCKING_ENABLED] ?: true,
             whitelistedPackages = prefs[Keys.WHITELISTED_PACKAGES] ?: emptySet(),
             warnThresholdPercent = prefs[Keys.WARN_THRESHOLD_PERCENT] ?: 80,
-            manualOffsetBytes = prefs[Keys.MANUAL_OFFSET_BYTES] ?: 0L,
             lastDayReserveBytes = prefs[Keys.LAST_DAY_RESERVE_BYTES] ?: DEFAULT_LAST_DAY_RESERVE_BYTES,
+            carrierRatioPermille = prefs[Keys.CARRIER_RATIO_PERMILLE] ?: CarrierBasis.DEFAULT_PERMILLE,
         )
     }
 
@@ -86,9 +86,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             monthlyQuotaBytes = prefs[Keys.MONTHLY_QUOTA_BYTES] ?: DEFAULT_MONTHLY_QUOTA_BYTES,
             cycleStartDay = prefs[Keys.CYCLE_START_DAY] ?: 1,
             blockingEnabled = prefs[Keys.BLOCKING_ENABLED] ?: true,
-            manualOffsetBytes = prefs[Keys.MANUAL_OFFSET_BYTES] ?: 0L,
             graceUnblockUntilMs = prefs[Keys.GRACE_UNBLOCK_UNTIL_MS] ?: 0L,
             lastDayReserveBytes = prefs[Keys.LAST_DAY_RESERVE_BYTES] ?: DEFAULT_LAST_DAY_RESERVE_BYTES,
+            carrierRatioPermille = prefs[Keys.CARRIER_RATIO_PERMILLE] ?: CarrierBasis.DEFAULT_PERMILLE,
         )
     }.distinctUntilChanged()
 
@@ -96,18 +96,22 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun saveBasicSettings(
         monthlyQuotaBytes: Long,
         cycleStartDay: Int,
-        manualOffsetBytes: Long,
         warnThresholdPercent: Int,
         lastDayReserveBytes: Long,
+        carrierRatioPermille: Int,
     ) {
         require(cycleStartDay in 1..28) { "cycleStartDay must be 1..28, got $cycleStartDay" }
         require(lastDayReserveBytes >= 0) { "lastDayReserveBytes must be >= 0, got $lastDayReserveBytes" }
+        require(carrierRatioPermille in CarrierBasis.MIN_PERMILLE..CarrierBasis.MAX_PERMILLE) {
+            "carrierRatioPermille must be ${CarrierBasis.MIN_PERMILLE}..${CarrierBasis.MAX_PERMILLE}, got $carrierRatioPermille"
+        }
         context.dataStore.edit {
             it[Keys.MONTHLY_QUOTA_BYTES] = monthlyQuotaBytes
             it[Keys.CYCLE_START_DAY] = cycleStartDay
-            it[Keys.MANUAL_OFFSET_BYTES] = manualOffsetBytes
             it[Keys.WARN_THRESHOLD_PERCENT] = warnThresholdPercent
             it[Keys.LAST_DAY_RESERVE_BYTES] = lastDayReserveBytes
+            it[Keys.CARRIER_RATIO_PERMILLE] = carrierRatioPermille
+            it.remove(Keys.LEGACY_MANUAL_OFFSET_BYTES)
         }
     }
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,6 +36,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +86,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, modifier: M
             state = state,
             onQuotaChange = viewModel::onQuotaChange,
             onCycleStartDayChange = viewModel::onCycleStartDayChange,
-            onManualOffsetChange = viewModel::onManualOffsetChange,
+            onCarrierRatioChange = viewModel::onCarrierRatioChange,
             onLastDayReserveChange = viewModel::onLastDayReserveChange,
             onWarnThresholdChange = viewModel::onWarnThresholdChange,
             onBlockingEnabledChange = viewModel::setBlockingEnabled,
@@ -125,7 +127,7 @@ fun SettingsContent(
     state: SettingsUiState,
     onQuotaChange: (String) -> Unit,
     onCycleStartDayChange: (String) -> Unit,
-    onManualOffsetChange: (String) -> Unit,
+    onCarrierRatioChange: (String) -> Unit,
     onLastDayReserveChange: (String) -> Unit,
     onWarnThresholdChange: (Int) -> Unit,
     onBlockingEnabledChange: (Boolean) -> Unit,
@@ -146,7 +148,7 @@ fun SettingsContent(
                 label = { Text("월 데이터 총량") },
                 suffix = { Text("GB") },
                 isError = state.errors.quotaGb != null,
-                supportingText = { Text(state.errors.quotaGb ?: "요금제의 월 데이터 총량입니다. 예: 2.4") },
+                supportingText = { Text(state.errors.quotaGb ?: "요금제의 월 데이터 총량을 통신사 기준 그대로 넣습니다. 예: 2.4") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -166,20 +168,10 @@ fun SettingsContent(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = state.form.manualOffsetMb,
-                onValueChange = onManualOffsetChange,
-                label = { Text("사용량 보정") },
-                suffix = { Text("MB") },
-                isError = state.errors.manualOffsetMb != null,
-                supportingText = {
-                    Text(state.errors.manualOffsetMb ?: "통신사 앱의 사용량이 이 앱보다 30MB 많으면 30, 적으면 -30을 입력합니다. 비워 두면 0입니다.")
-                },
-                // 숫자 키패드에는 '-'가 없는 기기가 있어서 일반 문자 키패드를 씁니다.
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
+            CarrierRatioField(
+                value = state.form.carrierRatioPercent,
+                error = state.errors.carrierRatioPercent,
+                onValueChange = onCarrierRatioChange,
             )
             OutlinedTextField(
                 value = state.form.lastDayReserveMb,
@@ -268,6 +260,83 @@ private fun SettingsSection(
     }
 }
 
+/**
+ * 통신사 집계 비율 칸입니다. 폰과 통신사의 같은 달 사용량을 넣으면 비율을 대신 계산해 주는 대화상자를 엽니다.
+ * 대화상자에 넣은 두 숫자는 비율을 구하는 데만 쓰고 저장하지 않습니다.
+ */
+@Composable
+private fun CarrierRatioField(value: String, error: String?, onValueChange: (String) -> Unit) {
+    var showCalculator by rememberSaveable { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text("통신사 집계 비율") },
+        suffix = { Text("%") },
+        isError = error != null,
+        supportingText = {
+            Text(error ?: "통신사가 폰보다 7% 적게 세면 93을 넣습니다. 앱의 모든 사용량이 통신사 기준으로 바뀝니다. 비워 두면 100입니다.")
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    TextButton(onClick = { showCalculator = true }) { Text("지난달 사용량으로 계산하기") }
+    if (showCalculator) {
+        CarrierRatioCalculatorDialog(
+            onApply = { percent ->
+                onValueChange(percent)
+                showCalculator = false
+            },
+            onDismiss = { showCalculator = false },
+        )
+    }
+}
+
+@Composable
+private fun CarrierRatioCalculatorDialog(onApply: (String) -> Unit, onDismiss: () -> Unit) {
+    var phoneGb by rememberSaveable { mutableStateOf("") }
+    var carrierGb by rememberSaveable { mutableStateOf("") }
+    val percent = SettingsFormParser.ratioPercentFrom(phoneGb, carrierGb)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("비율 계산") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "같은 달(청구 주기)의 사용량을 넣어 주세요. 폰 사용량은 휴대전화 설정의 데이터 사용량에서 볼 수 있습니다.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = phoneGb,
+                    onValueChange = { phoneGb = it },
+                    label = { Text("폰 사용량") },
+                    suffix = { Text("GB") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = carrierGb,
+                    onValueChange = { carrierGb = it },
+                    label = { Text("통신사 사용량") },
+                    suffix = { Text("GB") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                )
+                Text(
+                    text = if (percent != null) "비율: $percent%" else "두 숫자를 넣으면 비율을 계산합니다.",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { percent?.let(onApply) }, enabled = percent != null) { Text("적용") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}
+
 @Composable
 private fun SettingsPreviewFrame(state: SettingsUiState) {
     DataQuotaTheme {
@@ -276,7 +345,7 @@ private fun SettingsPreviewFrame(state: SettingsUiState) {
                 state = state,
                 onQuotaChange = {},
                 onCycleStartDayChange = {},
-                onManualOffsetChange = {},
+                onCarrierRatioChange = {},
                 onLastDayReserveChange = {},
                 onWarnThresholdChange = {},
                 onBlockingEnabledChange = {},
@@ -288,7 +357,7 @@ private fun SettingsPreviewFrame(state: SettingsUiState) {
 
 private val PreviewSettingsState = SettingsUiState(
     loaded = true,
-    form = SettingsForm(quotaGb = "2.4", cycleStartDay = "1", manualOffsetMb = "0", warnThresholdPercent = 80, lastDayReserveMb = "100"),
+    form = SettingsForm(quotaGb = "2.4", cycleStartDay = "1", carrierRatioPercent = "93", warnThresholdPercent = 80, lastDayReserveMb = "100"),
     blockingEnabled = true,
     whitelistedPackages = setOf("com.kakao.talk", "com.android.mms"),
 )

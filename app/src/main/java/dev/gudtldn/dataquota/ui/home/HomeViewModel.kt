@@ -69,7 +69,7 @@ class HomeViewModel @Inject constructor(
         val cycleEnd = CycleCalculator.resolveCycleEnd(cycleStart)
         return combine(
             getTodayStatus.observeCycle(
-                cycleStart, cycleEnd, settings.monthlyQuotaBytes, settings.manualOffsetBytes, settings.lastDayReserveBytes,
+                cycleStart, cycleEnd, settings.monthlyQuotaBytes, settings.carrierRatioPermille, settings.lastDayReserveBytes,
             ),
             blockingEngine.state,
             settingsRepository.warnThresholdPercent,
@@ -116,7 +116,7 @@ class HomeViewModel @Inject constructor(
             val cycleStart = CycleCalculator.resolveCycleStart(today, settings.cycleStartDay)
             val cycleEnd = CycleCalculator.resolveCycleEnd(cycleStart)
             val cycle = getTodayStatus.observeCycle(
-                cycleStart, cycleEnd, settings.monthlyQuotaBytes, settings.manualOffsetBytes, settings.lastDayReserveBytes,
+                cycleStart, cycleEnd, settings.monthlyQuotaBytes, settings.carrierRatioPermille, settings.lastDayReserveBytes,
             ).first()
             val minGuaranteed = BorrowFromFutureUseCase.defaultMinGuaranteedBytesPerDay(cycle, today, policy)
 

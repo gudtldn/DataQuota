@@ -21,7 +21,6 @@ class HomeStateFactoryTest {
         monthlyQuotaBytes = 3_100_000_000L,
         cycleStartDay = 1,
         blockingEnabled = true,
-        manualOffsetBytes = 0,
         graceUnblockUntilMs = 0,
     )
 
