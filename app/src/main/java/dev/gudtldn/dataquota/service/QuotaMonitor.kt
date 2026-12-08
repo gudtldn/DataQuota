@@ -1,6 +1,7 @@
 package dev.gudtldn.dataquota.service
 
 import android.util.Log
+import dev.gudtldn.dataquota.blocking.BlockingEngine
 import dev.gudtldn.dataquota.data.local.prefs.SettingsRepository
 import dev.gudtldn.dataquota.data.system.ConnectivityMonitor
 import dev.gudtldn.dataquota.domain.repository.UsageAlarm
@@ -9,6 +10,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -34,6 +38,7 @@ class QuotaMonitor @Inject constructor(
     private val monitorTick: MonitorTick,
     private val monitorWakeUp: MonitorWakeUp,
     private val usageAlarm: UsageAlarm,
+    private val blockingEngine: BlockingEngine,
 ) {
     /** 코루틴이 취소될 때까지 반복합니다. 주기가 끝날 때마다 [onResult]로 결과를 알립니다. */
     suspend fun run(onResult: suspend (TickResult) -> Unit) = coroutineScope {
@@ -42,6 +47,15 @@ class QuotaMonitor @Inject constructor(
         launch { isCellular.collect { wakeUp.trySend(Unit) } }
         launch { settingsRepository.monitorSettings.collect { wakeUp.trySend(Unit) } }
         launch { monitorWakeUp.requests.collect { wakeUp.trySend(Unit) } }
+        // 다른 VPN 앱이 켜지면 시스템이 터널을 회수해서 차단이 밖에서 풀립니다. 다음 주기를 기다리지 않고 바로 판정해서
+        // 다시 걸거나 사용자에게 알립니다. 루프가 직접 푼 경우에도 깨어나지만 한 주기를 더 도는 것뿐이라 해가 없습니다.
+        // 다른 VPN이 열자마자 다시 빼앗는 경우에도 쉬지 않고 도는 일이 없도록, 이 이유로 깨우는 간격에 하한을 둡니다.
+        launch {
+            blockingEngine.state.map { it.isBlocking }.distinctUntilChanged().filter { !it }.collect {
+                wakeUp.trySend(Unit)
+                delay(ENGINE_WAKE_COOLDOWN_MS)
+            }
+        }
 
         // 연결 콜백의 첫 값이 도착할 시간을 줍니다. 그 전에 판정하면 Wi-Fi/셀룰러를 잘못 볼 수 있습니다.
         delay(STARTUP_DELAY_MS)
@@ -49,10 +63,12 @@ class QuotaMonitor @Inject constructor(
         try {
             while (isActive) {
                 wakeUp.tryReceive() // 시작할 때 쌓인 깨우기 신호는 이번 주기에서 처리하므로 비웁니다.
+                val tickNumber = monitorWakeUp.notifyTickStarted()
                 val result = runTick(isCellular.value)
                 // 측정과 알람 등록 사이에 쓴 양은 알람이 세지 못하므로, 알림 표시보다 먼저 걸어서 그 틈을 줄입니다.
                 updateUsageAlarm(result) { wakeUp.trySend(Unit) }
                 result?.let { report(it, onResult) }
+                monitorWakeUp.notifyTickCompleted(tickNumber)
 
                 val restMs = (result?.nextDelay ?: FAILURE_RETRY_DELAY).toMillis()
                 withTimeoutOrNull(restMs) { wakeUp.receive() }
@@ -97,6 +113,7 @@ class QuotaMonitor @Inject constructor(
     companion object {
         private const val TAG = "QuotaMonitor"
         private const val STARTUP_DELAY_MS = 1_000L
+        private const val ENGINE_WAKE_COOLDOWN_MS = 5_000L
         private val FAILURE_RETRY_DELAY: Duration = Duration.ofMinutes(1)
     }
 }

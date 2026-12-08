@@ -13,9 +13,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 앱의 알림을 만듭니다. 채널은 두 개입니다.
+ * 앱의 알림을 만듭니다. 채널은 세 개입니다.
  * - 상시 알림: [QuotaMonitorService]를 포그라운드로 유지하면서 오늘 사용량을 조용히 보여 줍니다.
  * - 경고·차단 알림: 사용자가 바로 알아야 하는 변화라서 소리가 나는 별도 채널로 보냅니다.
+ * - 차단 풀림 경고: 다른 VPN 앱 때문에 차단이 풀렸을 때 화면 위로 띄워서 다시 허용하게 합니다.
  *
  * 채널을 나눠야 사용자가 시스템 설정에서 상시 알림은 숨기고 경고만 받는 식으로 따로 조절할 수 있습니다.
  */
@@ -42,7 +43,14 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
         ).apply {
             description = "오늘 한도의 경고 비율에 도달하거나 차단이 시작되고 풀릴 때 알립니다."
         }
-        manager.createNotificationChannels(listOf(monitorChannel, alertChannel))
+        val bypassChannel = NotificationChannel(
+            BYPASS_CHANNEL_ID,
+            "차단 풀림 경고",
+            NotificationManager.IMPORTANCE_HIGH, // 차단이 몰래 풀린 상태라 화면 위로 띄워서 바로 알립니다.
+        ).apply {
+            description = "다른 VPN 앱 때문에 한도를 넘었는데도 차단하지 못할 때 알립니다."
+        }
+        manager.createNotificationChannels(listOf(monitorChannel, alertChannel, bypassChannel))
     }
 
     /** 같은 id로 다시 알려서 상시 알림의 문구만 바꿉니다. 알림 권한이 없으면 시스템이 무시합니다. */
@@ -54,7 +62,7 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
         Notification.Builder(context, CHANNEL_ID)
             .setContentTitle("데이터 사용량 감시 중")
             .setContentText(contentText)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dataquota)
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .build()
@@ -64,32 +72,42 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
      * 해제 알림으로 바꿔 씁니다. 알림 권한이 없으면 시스템이 무시합니다.
      */
     fun showAlert(alert: QuotaAlert) {
-        val notification = Notification.Builder(context, ALERT_CHANNEL_ID)
+        val isBypass = alert.kind == AlertKind.BLOCK_BYPASSED
+        val notification = Notification.Builder(context, if (isBypass) BYPASS_CHANNEL_ID else ALERT_CHANNEL_ID)
             .setContentTitle(alert.title)
             .setContentText(alert.text)
             .setStyle(Notification.BigTextStyle().bigText(alert.text))
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentIntent(openAppIntent())
+            .setSmallIcon(R.drawable.ic_stat_dataquota)
+            .setContentIntent(if (isBypass) openAppIntent(requestVpnConsent = true) else openAppIntent())
             .setAutoCancel(true)
             .build()
         manager.notify(alertNotificationId(alert.kind), notification)
     }
 
-    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+    /**
+     * 앱을 엽니다. [requestVpnConsent]이면 열자마자 VPN 허용 창을 띄우게 합니다. 두 경우가 서로 덮어쓰지 않도록
+     * PendingIntent의 요청 코드를 나눕니다.
+     */
+    private fun openAppIntent(requestVpnConsent: Boolean = false): PendingIntent = PendingIntent.getActivity(
         context,
-        0,
-        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        if (requestVpnConsent) REQUEST_CODE_VPN_CONSENT else REQUEST_CODE_OPEN_APP,
+        Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.EXTRA_REQUEST_VPN_CONSENT, requestVpnConsent),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     private fun alertNotificationId(kind: AlertKind): Int = when (kind) {
         AlertKind.WARNING -> WARNING_NOTIFICATION_ID
-        AlertKind.BLOCK_STARTED, AlertKind.BLOCK_ENDED -> BLOCK_NOTIFICATION_ID
+        AlertKind.BLOCK_STARTED, AlertKind.BLOCK_ENDED, AlertKind.BLOCK_BYPASSED -> BLOCK_NOTIFICATION_ID
     }
 
     companion object {
         const val CHANNEL_ID = "quota_monitor"
         const val ALERT_CHANNEL_ID = "quota_alerts"
+        const val BYPASS_CHANNEL_ID = "block_bypassed"
+        private const val REQUEST_CODE_OPEN_APP = 0
+        private const val REQUEST_CODE_VPN_CONSENT = 1
         const val NOTIFICATION_ID = 1
         private const val WARNING_NOTIFICATION_ID = 2
         private const val BLOCK_NOTIFICATION_ID = 3

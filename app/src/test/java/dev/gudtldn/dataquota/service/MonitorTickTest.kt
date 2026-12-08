@@ -365,4 +365,33 @@ class MonitorTickTest {
         assertEquals(60_000_000L, usage.records.getValue(LocalDate.of(2027, 1, 1)).usedBytes)
         assertEquals(10_000_000L, result.status!!.usedBytes) // 오늘 폰 기준 2천만 → 통신사 기준 1천만
     }
+
+    @Test
+    fun closesBlockEventAndReportsConsentWhenAnotherVpnTakesOver() {
+        source.cumulativeBytes = 150_000_000L
+        tick(at("2027-01-01T10:00:00Z"))
+        engine.revokeByAnotherVpn()
+
+        val result = tick(at("2027-01-01T10:05:00Z"))
+
+        assertEquals(MonitorProblem.VPN_CONSENT_REQUIRED, result.problem)
+        assertFalse(result.status!!.isBlocked)
+        // 실제로 차단이 풀린 시각에 이력을 닫아야, 다시 동의받아 차단할 때 새 이력이 열립니다.
+        assertEquals(at("2027-01-01T10:05:00Z"), events.events.single().endedAt)
+    }
+
+    @Test
+    fun blocksAgainAsSoonAsConsentIsRestored() {
+        source.cumulativeBytes = 150_000_000L
+        tick(at("2027-01-01T10:00:00Z"))
+        engine.revokeByAnotherVpn()
+        tick(at("2027-01-01T10:05:00Z"))
+        engine.available = true
+
+        val result = tick(at("2027-01-01T10:06:00Z"))
+
+        assertEquals(listOf(true, true), engine.setBlockedCalls)
+        assertTrue(result.status!!.isBlocked)
+        assertEquals(2, events.events.size)
+    }
 }

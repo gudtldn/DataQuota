@@ -195,6 +195,13 @@ class MonitorTick @Inject constructor(
             if (isBlockedNow && openBlockEventId == null) {
                 openBlockEventId = blockEventRepository.start(decision.reason, blockingEngine.id.name, now)
             }
+            // 다른 VPN 앱이 켜지면 시스템이 이 앱의 터널을 회수해서 차단이 밖에서 풀립니다. 다시 걸지 못했다면
+            // 그 시각에 이력을 닫아 두어야, 동의를 다시 받아 차단할 때 새 이력이 열립니다.
+            val endedEventId = openBlockEventId
+            if (!isBlockedNow && endedEventId != null) {
+                blockEventRepository.close(endedEventId, now)
+                openBlockEventId = null
+            }
         } else if (engineBlocking || openBlockEventId != null) {
             if (blockingEngine.setBlocked(false).isSuccess) {
                 isBlockedNow = false

@@ -14,6 +14,9 @@ enum class AlertKind {
 
     /** 셀룰러 데이터 차단이 풀렸습니다. */
     BLOCK_ENDED,
+
+    /** 차단해야 하는데 다른 VPN 앱이 VPN 동의를 가져가서 차단하지 못하고 있습니다. */
+    BLOCK_BYPASSED,
 }
 
 data class QuotaAlert(val kind: AlertKind, val title: String, val text: String)
@@ -29,6 +32,8 @@ data class AlertMemory(
     val lastDate: LocalDate? = null,
     /** 경고 알림을 마지막으로 보낸 날입니다. 경고는 하루에 한 번만 보냅니다. */
     val warnedDate: LocalDate? = null,
+    /** 직전 주기에 VPN 동의가 없어 차단하지 못하고 있었는지입니다. 같은 상태가 이어지는 동안 알림을 반복하지 않습니다. */
+    val wasBypassed: Boolean = false,
 )
 
 data class AlertEvaluation(val alerts: List<QuotaAlert>, val memory: AlertMemory)
@@ -39,6 +44,7 @@ data class AlertEvaluation(val alerts: List<QuotaAlert>, val memory: AlertMemory
  * - 차단 시작/해제: 직전 주기와 차단 여부가 달라졌을 때 한 번 보냅니다.
  * - 경고: 오늘 사용량이 한도의 [warnThresholdPercent]% 이상이 되면 하루에 한 번 보냅니다.
  *   이미 차단 중이거나 이번 주기에 차단이 시작됐으면 차단 알림이 더 정확하므로 경고는 건너뛰고 보낸 것으로 칩니다.
+ * - 차단 풀림: 다른 VPN 앱 때문에 차단하지 못하게 되면 한 번 보냅니다. 이때는 해제·경고 알림 대신 이것만 보냅니다.
  */
 object QuotaAlertPolicy {
 
@@ -46,25 +52,39 @@ object QuotaAlertPolicy {
         val status = result.status ?: return AlertEvaluation(emptyList(), memory)
         val alerts = mutableListOf<QuotaAlert>()
 
+        // 서비스가 막 시작했더라도 지금 차단이 안 되고 있다는 사실은 바로 알려야 하므로 직전 상태와 상관없이 판단합니다.
+        val isBypassed = result.problem == MonitorProblem.VPN_CONSENT_REQUIRED
+        if (isBypassed && !memory.wasBypassed) {
+            alerts += BYPASSED_ALERT
+        }
+
         val blockStarted = memory.wasBlocked == false && status.isBlocked
         if (blockStarted) {
             alerts += blockStartedAlert(status)
         }
-        if (memory.wasBlocked == true && !status.isBlocked) {
+        // 우회 알림이 더 정확하므로 일반 해제 알림은 보내지 않습니다.
+        if (memory.wasBlocked == true && !status.isBlocked && !isBypassed) {
             val isNewDay = memory.lastDate != null && memory.lastDate != status.date
             alerts += blockEndedAlert(status, result.decision?.reason, isNewDay)
         }
 
         var warnedDate = memory.warnedDate
         if (warnedDate != status.date && status.hasReachedWarning(warnThresholdPercent)) {
-            if (!status.isBlocked && !blockStarted) {
+            if (!status.isBlocked && !blockStarted && !isBypassed) {
                 alerts += warningAlert(status, warnThresholdPercent)
             }
             warnedDate = status.date
         }
 
-        return AlertEvaluation(alerts, AlertMemory(status.isBlocked, status.date, warnedDate))
+        return AlertEvaluation(alerts, AlertMemory(status.isBlocked, status.date, warnedDate, isBypassed))
     }
+
+    private val BYPASSED_ALERT = QuotaAlert(
+        kind = AlertKind.BLOCK_BYPASSED,
+        title = "차단이 풀렸습니다",
+        text = "VPN 허용이 없어 한도를 넘었는데도 차단하지 못하고 있습니다. 다른 VPN 앱을 켜면 허용이 해제됩니다. " +
+            "탭해서 다시 허용하면 바로 차단합니다.",
+    )
 
     private fun warningAlert(status: TodayStatus, warnThresholdPercent: Int) = QuotaAlert(
         kind = AlertKind.WARNING,

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,8 +83,15 @@ private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("M월 d
 /** 홈 화면입니다. 상태를 모으고 시스템 화면(권한, VPN 동의)을 여는 일만 하고, 그리는 일은 [HomeContent]에 맡깁니다. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(viewModel: HomeViewModel, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeScreen(
+    viewModel: HomeViewModel,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    vpnConsentRequested: Boolean = false,
+    onVpnConsentRequestHandled: () -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showBorrowSheet by rememberSaveable { mutableStateOf(false) }
@@ -95,7 +104,14 @@ fun HomeScreen(viewModel: HomeViewModel, onOpenSettings: () -> Unit, modifier: M
     }
 
     val vpnConsentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        viewModel.refreshPermissions()
+        viewModel.onVpnConsentResult()
+    }
+    // "차단이 풀렸습니다" 알림을 눌러 들어오면 허용 창을 바로 띄웁니다. 한 번 처리하면 다시 띄우지 않습니다.
+    LaunchedEffect(vpnConsentRequested) {
+        if (vpnConsentRequested) {
+            onVpnConsentRequestHandled()
+            requestVpnConsent(context, vpnConsentLauncher::launch, viewModel::onVpnConsentResult)
+        }
     }
     val activity = LocalActivity.current
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -114,6 +130,9 @@ fun HomeScreen(viewModel: HomeViewModel, onOpenSettings: () -> Unit, modifier: M
             TopAppBar(
                 title = { Text("DataQuota") },
                 actions = {
+                    IconButton(onClick = viewModel::refresh, enabled = !isRefreshing) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "새로고침")
+                    }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, contentDescription = "설정") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -121,22 +140,27 @@ fun HomeScreen(viewModel: HomeViewModel, onOpenSettings: () -> Unit, modifier: M
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        HomeContent(
-            state = state,
-            onGrantUsageAccess = { context.startActivity(viewModel.usageAccessSettingsIntent()) },
-            onGrantVpnConsent = { requestVpnConsent(context, vpnConsentLauncher::launch, viewModel::refreshPermissions) },
-            onGrantNotifications = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    context.startActivity(viewModel.notificationSettingsIntent())
-                }
-            },
-            onBorrowClick = { showBorrowSheet = true },
-            onGraceClick = { showGraceSheet = true },
-            onCancelGrace = viewModel::cancelGrace,
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = viewModel::refresh,
             modifier = Modifier.padding(innerPadding),
-        )
+        ) {
+            HomeContent(
+                state = state,
+                onGrantUsageAccess = { context.startActivity(viewModel.usageAccessSettingsIntent()) },
+                onGrantVpnConsent = { requestVpnConsent(context, vpnConsentLauncher::launch, viewModel::onVpnConsentResult) },
+                onGrantNotifications = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        context.startActivity(viewModel.notificationSettingsIntent())
+                    }
+                },
+                onBorrowClick = { showBorrowSheet = true },
+                onGraceClick = { showGraceSheet = true },
+                onCancelGrace = viewModel::cancelGrace,
+            )
+        }
     }
 
     if (showBorrowSheet) {

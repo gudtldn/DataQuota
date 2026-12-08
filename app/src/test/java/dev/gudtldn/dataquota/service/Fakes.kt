@@ -113,4 +113,9 @@ class FakeBlockingEngine : BlockingEngine {
         _state.value = BlockingState(EngineId.VPN, isBlocking = blocked)
         return Result.success(Unit)
     }
+    /** 다른 VPN 앱이 켜져서 시스템이 이 앱의 VPN 동의를 회수한 상황을 흉내 냅니다. */
+    fun revokeByAnotherVpn() {
+        available = false
+        _state.value = BlockingState(EngineId.VPN, isBlocking = false)
+    }
 }

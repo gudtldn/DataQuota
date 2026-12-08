@@ -159,4 +159,38 @@ class QuotaAlertPolicyTest {
         assertTrue(evaluation.alerts.isEmpty())
         assertEquals(memory, evaluation.memory)
     }
+
+    private fun bypassed() = result(used = 150_000_000, reason = BlockReason.OVER_ALLOWANCE)
+        .let { it.copy(decision = it.decision!!.copy(shouldBlock = true), problem = MonitorProblem.VPN_CONSENT_REQUIRED) }
+
+    @Test
+    fun alertsOnceWhenAnotherVpnReleasesTheBlock() {
+        val blocked = AlertMemory(wasBlocked = true, lastDate = today)
+
+        val first = QuotaAlertPolicy.evaluate(blocked, bypassed(), warnThresholdPercent = 80)
+        val second = QuotaAlertPolicy.evaluate(first.memory, bypassed(), warnThresholdPercent = 80)
+
+        // 일반 "차단을 풀었습니다" 대신, 다시 허용하라는 알림 하나만 보냅니다.
+        assertEquals(listOf(AlertKind.BLOCK_BYPASSED), kinds(first))
+        assertTrue(second.alerts.isEmpty())
+    }
+
+    @Test
+    fun alertsBypassEvenRightAfterServiceStart() {
+        val evaluation = QuotaAlertPolicy.evaluate(AlertMemory(), bypassed(), warnThresholdPercent = 80)
+
+        assertEquals(listOf(AlertKind.BLOCK_BYPASSED), kinds(evaluation))
+    }
+
+    @Test
+    fun alertsBypassAgainAfterBlockingWorkedInBetween() {
+        val first = QuotaAlertPolicy.evaluate(known, bypassed(), warnThresholdPercent = 80)
+        val restored = QuotaAlertPolicy.evaluate(
+            first.memory, result(used = 150_000_000, blocked = true, reason = BlockReason.OVER_ALLOWANCE), 80,
+        )
+
+        val again = QuotaAlertPolicy.evaluate(restored.memory, bypassed(), warnThresholdPercent = 80)
+
+        assertEquals(listOf(AlertKind.BLOCK_BYPASSED), kinds(again))
+    }
 }
