@@ -33,7 +33,7 @@ AGP 9.5는 Gradle 9.6 이상과 Android Studio Rabbit 2(2026.2.2) 이상이 필�
 **개발 환경 주의 — JDK가 두 개다.** Android Studio는 내장 JBR(**25**)로 빌드하지만, 터미널에서 그냥 `gradlew`를 치면 PATH의 Oracle JDK(**21**)가 잡혀 IDE와 다른 환경이 된다. 커맨드라인 빌드 시 다음을 앞에 붙인다:
 
 ```powershell
-$env:JAVA_HOME = "C:\Users\gudtl\AppData\Local\Programs\Android Studio\jbr"
+$env:JAVA_HOME = "$env:LOCALAPPDATA\Programs\Android Studio\jbr"
 ```
 
 > 참고(2026-10-31): `gradle/gradle-daemon-jvm.properties`(`toolchainVersion=25`)가 있어서, 런처가 JDK 21이어도 빌드를 실제로 돌리는 Gradle 데몬은 JDK 25로 뜬다(맞는 JDK가 없으면 Gradle이 받아 온다). Linux 빌드 환경에서 `Launcher JVM: 21` / `Daemon JVM: Compatible with Java 25`로 확인했다. 위 설정은 런처까지 IDE의 JBR로 맞추고 싶을 때만 필요하다.
@@ -420,7 +420,7 @@ Shizuku 엔진(`ShizukuBlockingEngine`)으로 실제 데이터 OFF, 홈 위젯, 
 `app/src/test/java/dev/gudtldn/dataquota/` — `QuotaPolicy` 두 구현의 계산 정확성, 주기 경계 계산, 원장 정합성. 순수 JVM이라 실기기 없이 빠르게 돈다. Phase 0에서 KSP를 켠 상태로도 파이프라인이 도는 것을 확인했다.
 
 ```powershell
-$env:JAVA_HOME = "C:\Users\gudtl\AppData\Local\Programs\Android Studio\jbr"
+$env:JAVA_HOME = "$env:LOCALAPPDATA\Programs\Android Studio\jbr"
 .\gradlew.bat :app:testDebugUnitTest
 ```
 
