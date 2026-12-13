@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.annotation.DrawableRes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.gudtldn.dataquota.MainActivity
 import dev.gudtldn.dataquota.R
@@ -53,16 +54,24 @@ class QuotaNotifier @Inject constructor(@ApplicationContext private val context:
         manager.createNotificationChannels(listOf(monitorChannel, alertChannel, bypassChannel))
     }
 
-    /** 같은 id로 다시 알려서 상시 알림의 문구만 바꿉니다. 알림 권한이 없으면 시스템이 무시합니다. */
-    fun update(contentText: String) {
-        manager.notify(NOTIFICATION_ID, buildForegroundNotification(contentText))
+    /**
+     * 같은 id로 다시 알려서 상시 알림의 문구와 상태 표시줄 아이콘을 바꿉니다. [iconRes]는 [StatusIcon]이 오늘
+     * 사용량에 맞춰 고른 아이콘입니다. 알림 권한이 없으면 시스템이 무시합니다.
+     */
+    fun update(contentText: String, @DrawableRes iconRes: Int = R.drawable.ic_stat_dataquota) {
+        manager.notify(NOTIFICATION_ID, buildForegroundNotification(contentText, iconRes))
     }
 
-    fun buildForegroundNotification(contentText: String): Notification =
+    fun buildForegroundNotification(
+        contentText: String,
+        @DrawableRes iconRes: Int = R.drawable.ic_stat_dataquota,
+    ): Notification =
         Notification.Builder(context, CHANNEL_ID)
             .setContentTitle("데이터 사용량 감시 중")
             .setContentText(contentText)
-            .setSmallIcon(R.drawable.ic_stat_dataquota)
+            .setSmallIcon(iconRes)
+            // 아이콘이 바뀔 때마다 알림이 다시 울리거나 깜빡이지 않게 합니다.
+            .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .build()

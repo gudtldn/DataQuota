@@ -60,7 +60,7 @@ class QuotaMonitorService : Service() {
             dayBoundaryAlarm.schedule()
             monitorJob = serviceScope.launch {
                 quotaMonitor.run { result ->
-                    quotaNotifier.update(StatusText.of(result))
+                    quotaNotifier.update(StatusText.of(result), StatusIcon.drawableFor(result.status))
                     quotaAlertTracker.onTick(result)
                 }
             }
